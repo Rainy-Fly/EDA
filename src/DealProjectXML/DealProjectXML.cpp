@@ -211,7 +211,9 @@ DealProjectXML::ProjectData DealProjectXML::CollectFromCanvas(const Canvas* canv
             cd.params.erase("mirror");
             cd.reference = !item->reference.empty() ? item->reference : meta_param("reference");
             cd.value = !item->value.empty() ? item->value : meta_param("value");
-            cd.footprint = !item->footprint.empty() ? item->footprint : meta_param("footprint");
+            // 封装是实例覆盖：空值表示“使用元件定义默认”，由导出适配层补默认值。
+            // 不把定义默认值固化进项目文件，避免以后改库时旧项目被“锁死”。
+            cd.footprint = item->footprint;
             cd.rotation = item->rotation;
             cd.mirror = item->mirror;
             cd.pin_overrides.reserve(item->pin_number_overrides.size());
@@ -264,10 +266,10 @@ void DealProjectXML::ApplyToCanvas(Canvas* canvas, const ProjectData& data){
         if(item->metadata){
             if(!cd.description.empty()) item->metadata->set_description(cd.description);
             for(const auto& kv : cd.params) apply_param(item->metadata, kv.first, kv.second);
-            // 让属性栏继续能显示/编辑实例覆盖值。
+            // 让属性栏继续能显示/编辑位号/值；封装是结构化属性，只写实例字段，
+            // 不再复制到 params（否则会和定义默认封装形成双来源）。
             if(!cd.reference.empty()) item->metadata->params["reference"] = cd.reference;
             if(!cd.value.empty()) item->metadata->params["value"] = cd.value;
-            if(!cd.footprint.empty()) item->metadata->params["footprint"] = cd.footprint;
         }
         canvas->add_item(item);
     }

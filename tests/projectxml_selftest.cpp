@@ -200,6 +200,46 @@ void test_1_0_compatibility(){
     wxRemoveFile(wxString::FromUTF8(upgraded));
 }
 
+void test_default_footprint_not_written(){
+    DealProjectXML::ProjectData data;
+    data.schema_version = "2.0";
+    data.info.name = "footprint-default";
+
+    DealProjectXML::ComponentData c;
+    c.id = 1;
+    c.type = "RESISTOR";
+    c.name = "电阻";
+    c.category = "Passive";
+    // footprint 留空：表示使用元件定义默认封装，不应固化进项目文件。
+    data.components.push_back(c);
+
+    const std::string path = temp_path("tinyeda_projectxml_footprint_default.xml");
+    check(DealProjectXML::WriteXml(data, path), "WriteXml default footprint");
+
+    wxXmlDocument doc;
+    check(doc.Load(wxString::FromUTF8(path)), "load xml for footprint attribute check");
+    wxString footprintAttr;
+    if(wxXmlNode* root = doc.GetRoot()){
+        for(wxXmlNode* n = root->GetChildren(); n; n = n->GetNext()){
+            if(n->GetType() != wxXML_ELEMENT_NODE || n->GetName() != "circuit") continue;
+            for(wxXmlNode* comp = n->GetChildren(); comp; comp = comp->GetNext()){
+                if(comp->GetType() != wxXML_ELEMENT_NODE || comp->GetName() != "component") continue;
+                comp->GetAttribute("footprint", &footprintAttr);
+                break;
+            }
+            break;
+        }
+    }
+    check(footprintAttr.empty(), "empty footprint override is omitted from XML");
+
+    DealProjectXML::ProjectData loaded;
+    check(DealProjectXML::ReadXml(path, &loaded), "ReadXml default footprint");
+    check(loaded.components.size() == 1 && loaded.components[0].footprint.empty(),
+          "default footprint stays empty after roundtrip");
+
+    wxRemoveFile(wxString::FromUTF8(path));
+}
+
 void test_errors(){
     const std::string unknown = temp_path("tinyeda_projectxml_unknown.xml");
     wxXmlDocument doc;
@@ -243,6 +283,7 @@ int main(){
     }
     test_roundtrip_2_0();
     test_1_0_compatibility();
+    test_default_footprint_not_written();
     test_errors();
     if(failures == 0){
         std::cout << "projectxml_selftest: all checks passed\n";

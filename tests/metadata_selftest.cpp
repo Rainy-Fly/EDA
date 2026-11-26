@@ -1,6 +1,7 @@
 #include "../src/Canva/MetaData.hpp"
 #include "../src/metadata/MetaDataJson.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <set>
@@ -26,6 +27,17 @@ void test_resistor(){
     check(md->pins[1].id == "B" && md->pins[1].number == "2", "RESISTOR pin B=2");
     check(md->reference_prefix == "R", "RESISTOR reference prefix");
     check(!md->footprint.empty(), "RESISTOR footprint");
+    check(!md->footprint_choices.empty(), "RESISTOR footprint choices");
+    check(!md->footprint_choices.empty() &&
+          md->footprint_choices.front().name == md->footprint,
+          "RESISTOR default footprint is first choice");
+    check(std::any_of(md->footprint_choices.begin(), md->footprint_choices.end(),
+                      [](const MetaDataFootprint& choice){
+                          return choice.name == "Resistor_SMD:R_0805_2012Metric";
+                      }),
+          "RESISTOR offers 0805 SMD footprint");
+    check(md->params.count("footprint") == 0,
+          "RESISTOR footprint is not duplicated in params");
     check(md->value_parameter == "resistance", "RESISTOR value parameter");
     check(md->library_id == "builtin" && md->library_version == "1.0", "RESISTOR library");
     check(md->definition_version == "1", "RESISTOR definition version");
@@ -50,6 +62,38 @@ void test_gate(){
           "NAND pin directions");
     const auto* gate = dynamic_cast<const LogicGateMetaData*>(md.get());
     check(gate && gate->get_inputs() == 2 && gate->get_outputs() == 1, "NAND gate typing");
+    check(std::any_of(md->footprint_choices.begin(), md->footprint_choices.end(),
+                      [](const MetaDataFootprint& choice){
+                          return choice.name == "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm";
+                      }),
+          "NAND offers SOIC-14 footprint");
+}
+
+void test_usable_footprints(){
+    MetaData md;
+    md.footprint = "Default:Small";
+    md.footprint_choices = {
+        {"Default:Small", 1},   // 默认封装即使 pads 小于引脚数也必须保留
+        {"Small:Two", 2},
+        {"Big:Fourteen", 14},
+        {"Big:Sixteen", 16},
+        {"Big:Fourteen", 14},   // 重复项应去重
+    };
+
+    const std::vector<std::string> names = md.usable_footprints(14);
+    check(!names.empty() && names.front() == "Default:Small",
+          "usable_footprints keeps definition default first");
+    check(std::find(names.begin(), names.end(), "Small:Two") == names.end(),
+          "usable_footprints filters too-small pads");
+    check(std::find(names.begin(), names.end(), "Big:Sixteen") != names.end(),
+          "usable_footprints keeps large enough pads");
+    check(std::count(names.begin(), names.end(), "Big:Fourteen") == 1,
+          "usable_footprints deduplicates names");
+
+    // 引脚数未知（0）时不过滤
+    const std::vector<std::string> all = md.usable_footprints(0);
+    check(std::find(all.begin(), all.end(), "Small:Two") != all.end(),
+          "usable_footprints keeps all choices when pin count is unknown");
 }
 
 void test_connector_and_ic(){
@@ -97,9 +141,13 @@ void test_all_definitions(){
         const std::string category = md->get_category();
         // 排除仿真用端子和层级化模块实例，它们不参与 PCB 封装
         if(category != "Ground" && category != "Source" &&
-           category != "Simulation" && category != "Hierarchy")
+           category != "Simulation" && category != "Hierarchy"){
             check(!md->footprint.empty(),
                   "physical definition has a default footprint: " + md->get_type());
+            check(!md->footprint_choices.empty() &&
+                  md->footprint_choices.front().name == md->footprint,
+                  "physical definition has default footprint as first choice: " + md->get_type());
+        }
     }
     check(withPins >= 100, "most definitions carry explicit pins");
 }
@@ -109,6 +157,7 @@ void test_all_definitions(){
 int main(){
     test_resistor();
     test_gate();
+    test_usable_footprints();
     test_connector_and_ic();
     test_all_definitions();
     if(failures == 0){

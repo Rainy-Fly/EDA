@@ -51,6 +51,13 @@ public:
     std::string footprint;            //封装覆盖（空=使用定义默认）
     std::map<std::string, std::string> pin_number_overrides; //引脚ID -> 焊盘号
 
+    // 当前生效封装：实例覆盖优先，否则回退到元件定义默认值。
+    // 属性栏显示、保存、导出都应以这个值为准。
+    std::string effective_footprint() const{
+        return !footprint.empty() ? footprint
+                                  : (metadata ? metadata->footprint : std::string());
+    }
+
     //构造函数：持有SVG引用（来自ItemSVG共享缓存，不拥有）与元数据
     CanvasItem(const std::string& name, ItemType type,
                const wxBitmapBundle* svg, MetaData* metadata = nullptr);

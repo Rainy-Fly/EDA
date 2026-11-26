@@ -43,6 +43,9 @@ private:
     void add_editable_value(wxSizer* sizer, const wxString& label,
                             const std::string& meta_key,
                             const wxString& value);             //可编辑行：改后写回元数据
+    void add_footprint_value(wxSizer* sizer, CanvasItem* item);  //封装行：可编辑下拉框
+    void set_footprint_value(CanvasItem* item,
+                             const std::string& value);         //写回实例封装覆盖
     static void set_metadata_value(MetaData* md, const std::string& key,
                                    const std::string& value);   //把新值写入元数据
 };

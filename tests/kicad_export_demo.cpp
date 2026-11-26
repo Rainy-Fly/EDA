@@ -96,6 +96,8 @@ int main(int argc, char** argv) {
         make_resistor(2, "R2", "1k", 200, 0),
         make_resistor(3, "R3", "220", 400, 0),
     };
+    // 实例封装覆盖：R3 使用 0805，R1/R2 继续使用 RESISTOR 定义默认封装。
+    project.components[2].footprint = "Resistor_SMD:R_0805_2012Metric";
     project.junctions = {{"j1", 100, 0}};
     project.labels = {
         {"out1", "OUT", "local", 300, 0},
@@ -119,6 +121,24 @@ int main(int argc, char** argv) {
     }
     if (!built.ok() || !built.value) {
         std::cerr << "netlist build failed\n";
+        return 1;
+    }
+
+    // 封装优先级：实例覆盖优先，未覆盖时回退到元件定义默认值。
+    bool r1Default = false, r3Override = false;
+    for (const auto& component : built.value->components) {
+        if (component.reference == "R1" &&
+            component.footprint == "Resistor_SMD:R_0603_1608Metric") {
+            r1Default = true;
+        }
+        if (component.reference == "R3" &&
+            component.footprint == "Resistor_SMD:R_0805_2012Metric") {
+            r3Override = true;
+        }
+    }
+    if (!r1Default || !r3Override) {
+        std::cerr << "footprint precedence check failed (default=" << r1Default
+                  << ", override=" << r3Override << ")\n";
         return 1;
     }
 

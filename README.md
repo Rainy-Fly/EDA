@@ -265,6 +265,41 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 - 门的逻辑引脚与 SVG 引脚线对齐：80px 显示下输入/输出引脚位于 `x=±40`、`y=±10/0`，引脚圆点在符号之上绘制。
 - 系统关闭“在 Windows 中显示动画”时，按钮直接跳到终态，不启动定时器。
 
+### 元件封装（footprint）选择
+
+属性栏里每个物理元件都有一行「封装」，用于指定它在 PCB 网表中的 KiCad 封装：
+
+- **默认值**来自元件定义（`src/metadata/*.json` 的 `footprint` 字段），例如标准电阻默认 `Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal`。
+- **下拉候选**来自 `src/metadata/footprint_catalog.json`，按元件的 `type` 优先、`category` 兜底匹配。候选里带 `pads`（焊盘总数），属性栏会按元件引脚数过滤掉太小、装不下的封装；默认封装始终保留。
+- **搜索**：在框里输入封装名的一部分（不区分大小写，如 `0805`、`soic`、`dip-14`）即可过滤下拉候选，输入时下拉框会自动展开匹配项；没有匹配时保留完整列表。若输入只匹配一个候选，回车或移开焦点会直接采用它；匹配多个候选时不会把搜索词当成封装，需从下拉里点选。
+- 也可以直接在框里输入任意 KiCad 封装名（`库:封装`），不限于候选表。
+- 选择只作用于**当前实例**：同类型其他元件仍使用各自的封装；改完会标记“未保存”。
+- 清空输入框（或重新选回定义默认值）表示“跟随定义默认”，保存时不会把默认值固化进项目文件。
+- 保存到项目 XML 的 `<component footprint="...">`；为空表示使用定义默认。导出 KiCad/OrCAD 网表时，实例封装优先于定义默认。
+- 仿真输入/输出端子不显示可编辑封装：导出时由程序自动使用 `TestPoint`；电源/地符号不参与 PCB 导出，也不显示封装选择。
+
+`footprint_catalog.json` 的结构：
+
+```json
+{
+  "schema_version": "1.0",
+  "types": {
+    "RESISTOR": [
+      { "name": "Resistor_SMD:R_0603_1608Metric", "pads": 2 }
+    ]
+  },
+  "categories": {
+    "Resistor": [
+      { "name": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal", "pads": 2 }
+    ]
+  }
+}
+```
+
+- `types` 优先于 `categories`；数组元素也可以直接写成字符串（等价于 `pads: 0`）。
+- `pads: 0` 表示焊盘数未知，不做过滤。
+- 文件缺失或 JSON 损坏时静默退化为“只有定义默认封装”，不影响元件放置与导出。
+
 ## 代码结构
 
 | 目录/文件 | 职责 |
@@ -274,14 +309,14 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 | `src/Theme/` | 共享浅色主题：`Theme.hpp` 的颜色/圆角/间距/动效 token 与绘制工具，`ThemedButton`（抗锯齿圆角 + 阴影 + 动效），`ThemedSplitter`（自绘分隔条抓手），`CardPanel`（统一圆角卡片容器与关闭按钮） |
 | `src/MenuBar/` | `MenuBar` 负责菜单结构（含「功能面板」勾选同步）；`FileActions` 实现新建/打开/保存/另存为/设置默认目录/退出与未保存确认；`OpenLocationDialog` 是「从哪开始找」的三选一对话框 |
 | `src/Canva/` | 画布：逻辑坐标系与缩放/平移，元件与导线的放置、选中、拖动、删除、克隆、网格与导线绘制；`CanvasItem`/`Symbol`/`Linking` 数据模型；`ItemSVG` 按类型串加载 SVG 与元数据（共享缓存）；`ToolBar` 是左侧栏里的**元件调色板**（与非门…导线 + 选择/删除/克隆），继承 `CardPanel`，画布只借它清按钮高亮；`assets/Tools/*.svg` 是调色板里导线/选择/删除/克隆的小图标（渲染为 24px） |
-| `src/metadata/` | 元件元数据 JSON（每个元件一条定义，`type` 是主键）+ JSON 读取器 |
+| `src/metadata/` | 元件元数据 JSON（每个元件一条定义，`type` 是主键）+ JSON 读取器；`footprint_catalog.json` 是按 `type`/`category` 组织的封装候选表（属性栏「封装」下拉框的数据源） |
 | `src/Simulation/` | **仿真核心**（与 GUI/wx 无关，可独立自检）：三值逻辑 `LogicValue`、电路/结果类型、结构校验 `SimulationValidator`、迭代求值 `Simulator`、项目适配 `SimulationAdapter`（连通性并查集 + 元件→角色映射）、会话 `SimulationSession`；自检在 `tests/simulation_selftest.cpp`（61 项）与 `tests/simulation_adapter_selftest.cpp`（47 项） |
 | `src/Canva/SimulationBridge.*` | 项目数据 → 仿真输入的桥接：解析元件引脚并按实例旋转/镜像变换成绝对坐标，搬运导线端点/junction/label/no-connect |
 | `src/Explorer/` | 左侧栏下半部分的资源树（`CardPanel`）：按类别列出所有元件（天线/音频/…/**门**/…/晶体管 共 16 类，类别名沿用英文类别名的字母序；「门」= `LogicGate`，收纳 `gates.json` 里 7 个逻辑门），点击后进入放置模式 |
 | `src/AttributeBar/` | 画布下方的属性栏（`CardPanel` + `wxScrolledWindow`）：显示并编辑当前元件的元数据；端子会显示“仅用于仿真”提示；调色板/资源树点选时显示待放置预览 |
 | `src/App.cpp`、`src/App.hpp` | 程序入口（`wxIMPLEMENT_APP`，注册图片格式处理器后创建主窗口） |
 | `src/MainFrame.*` | 主窗口布局（类似 Logisim）：左侧栏 = 元件调色板 + 资源树，中间 = 画布 + 属性栏，最右 = 可折叠的 AI 助手面板；四个分栏统一使用 `ThemedSplitter`。底部状态栏四段：① 状态/提示 ② 光标逻辑坐标 ③ 缩放与网格 ④ 仿真摘要（数字用**全角**、提示语不混半角字母 —— 状态栏是原生控件，中文与半角字符混排会被 GDI 的字体链接渲染得发虚发花）；同时持有仿真会话、绑定模拟菜单并按内容变化去抖重建仿真，负责「功能面板」菜单勾选同步 |
-| `src/TinyEDA.rc`、`src/TinyEDA.manifest` | **Windows 资源脚本**：往 exe 里嵌 comctl32 v6 清单。有了它控件才用现代主题外观，`wxButton::SetBitmap` 依赖的 `BCM_SETIMAGELIST` 才被支持（否则左侧调色板的图标不显示）。CMake 里 `enable_language(RC)` + `target_sources` 挂上，只在 `WIN32` 下生效 |
+| `src/TinyEDA.rc`、`src/TinyEDA.manifest`、`src/assets/TinyEDA.ico` | **Windows 资源脚本**：往 exe 里嵌「comctl32 v6 清单」和「程序图标」。清单让控件用现代主题外观，`wxButton::SetBitmap` 依赖的 `BCM_SETIMAGELIST` 才被支持（否则左侧调色板的图标不显示）；图标是 16/20/24/32/40/48/64/96/128/256 十个尺寸的 `.ico`（由 `src/assets/make_app_icon.py` 从 `app_icon_source.png` 生成），决定 exe 在资源管理器/任务栏上的样子；窗口标题栏与任务栏按钮的图标由 `MainFrame` 用 `SetIcons()` 从同一份资源按尺寸取出（高 DPI 下才不糊）。CMake 里 `enable_language(RC)` + `target_sources` 挂上，只在 `WIN32` 下生效 |
 
 > 约定：项目文件（`.xml`）的读写**只有 `src/DealProjectXML` 一处实现**，其它模块不要再各写一套；
 > 以后要保存新的内容，改那一处即可。用户配置文件的读写同理，只在 `src/Settings`。
@@ -369,6 +404,9 @@ teda-project           根元素（schema-version 属性标明格式版本）
 | `name` | 字符串 | 是 | 中文显示名（如 `"与非门"`、`"标准电阻(IEC)"`），冗余字段，便于阅读，也可作加载兜底键 |
 | `category` | 字符串 | 否 | 类别（如 `"LogicGate"`、`"Resistor"`），冗余字段；用于判定元数据子类（`LogicGate` → `LogicGateMetaData`） |
 | `x`、`y` | 整数 | 是 | 元件锚点（图片中心）在逻辑网格上的坐标（对应 `CanvasItem::coords_x/coords_y`，已吸附网格） |
+| `footprint` | 字符串 | 否 | 实例封装覆盖（KiCad 封装名，如 `Resistor_SMD:R_0805_2012Metric`）。为空/不存在表示使用元件定义默认封装；导出网表时实例值优先 |
+
+> 2.0 格式还支持 `rotation`、`mirror`、`reference`、`value`、`library`、`definition-version` 等实例属性，均由 `src/DealProjectXML` 统一读写。
 
 子元素：
 

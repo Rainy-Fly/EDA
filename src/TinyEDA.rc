@@ -1,5 +1,14 @@
-// TinyEDA 的 Windows 资源脚本：只嵌入一个应用程序清单（src/TinyEDA.manifest），
-// 内容是"依赖 comctl32 v6"——这样控件才用现代主题，按钮图标（BCM_SETIMAGELIST）才能显示。
-// 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID，24 = RT_MANIFEST。
-// 清单文件名按 -I 指定的目录（见 CMakeLists 里的 COMPILE_FLAGS）解析。
+// TinyEDA 的 Windows 资源脚本：
+//  1) 应用程序清单（src/TinyEDA.manifest）：依赖 comctl32 v6，控件才用现代主题，
+//     按钮图标（BCM_SETIMAGELIST）才能显示。1 = CREATEPROCESS_MANIFEST_RESOURCE_ID，24 = RT_MANIFEST。
+//  2) 程序图标（src/assets/TinyEDA.ico，多尺寸 16~256，由 src/assets/make_app_icon.py 生成）：
+//     这个资源决定 exe 文件本身在资源管理器/任务栏上的图标。
+//
+// 图标名特意不写成数字 ID：wxIcon 取资源时是把字符串直接交给 ::LoadIcon/::LoadImage，
+// 只有“按名字”建的资源才找得到（数字 ID 会被当成字符串 "101" 去找，找不到）。
+// 代码里对应 MainFrame.cpp 的 load_app_icons()：wxIcon(wxT("IDI_APP_ICON"), wxBITMAP_TYPE_ICO_RESOURCE, w, h)。
+//
+// 清单/图标文件名按 -I 指定的目录（见 CMakeLists 里的 COMPILE_FLAGS）解析。
 1 24 "TinyEDA.manifest"
+
+IDI_APP_ICON ICON "assets/TinyEDA.ico"

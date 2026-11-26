@@ -2,6 +2,7 @@
 #include"./Canva/Canvas.hpp"
 #include"./Canva/ToolBar.hpp"
 #include<wx/fontenum.h>
+#include<wx/iconbndl.h>
 #include"./Explorer/ExplorerPane.h"
 #include"./AttributeBar/AttributeBar.hpp"
 #include"./MenuBar/MenuBar.hpp"
@@ -46,6 +47,27 @@ wxString full_width_int(int value){
 
 } // namespace
 
+#ifdef __WXMSW__
+namespace{
+
+//窗口图标：从 exe 里嵌的图标资源按尺寸逐个取出来（资源见 src/TinyEDA.rc，
+//图片由 src/assets/make_app_icon.py 生成）。
+//带尺寸取的原因：wxIcon 会走 ::LoadImage(..., w, h)，取到的是该尺寸的原图；
+//不给尺寸则走 ::LoadIcon，只拿到系统默认的 32×32，高 DPI 下标题栏/任务栏
+//会被系统拉伸成糊的。SetIcons 再用 FALLBACK_NEAREST_LARGER 按当前 DPI 挑最合适的那张。
+wxIconBundle load_app_icons(){
+    wxIconBundle bundle;
+    static const int kSizes[] = {16, 20, 24, 32, 40, 48, 64, 96, 128, 256};
+    for(int size : kSizes){
+        wxIcon icon(wxT("IDI_APP_ICON"), wxBITMAP_TYPE_ICO_RESOURCE, size, size);
+        if(icon.IsOk()) bundle.AddIcon(icon);
+    }
+    return bundle;
+}
+
+} // namespace
+#endif
+
 MainFrame::MainFrame()
     : wxFrame(nullptr, wxID_ANY, wxString::FromUTF8("TinyEDA "),
               wxDefaultPosition, wxSize(1280, 800)),
@@ -62,6 +84,13 @@ MainFrame::MainFrame()
       attribute_bar(nullptr),
       agent_area(nullptr){
         SetBackgroundColour(UiTheme::Page);
+#ifdef __WXMSW__
+    //标题栏/任务栏/Alt-Tab 显示的图标（exe 文件本身的图标由 .rc 里嵌的资源决定）
+    {
+        wxIconBundle app_icons = load_app_icons();
+        if(!app_icons.IsEmpty()) SetIcons(app_icons);
+    }
+#endif
     //（代码面板默认隐藏，见下方 canvas_splitter 初始化）
     //中文字体：wx 默认界面字体是 "MS Shell Dlg 2"（Tahoma），它没有中文字形，
     //GDI 只能用字体链接回退到宋体 —— 宋体小字号是位图字形，在状态栏那种窄字段里会发虚，

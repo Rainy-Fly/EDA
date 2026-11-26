@@ -82,7 +82,7 @@ Json::Value component_state_json(const CanvasItem& item){
     j["mirror"]    = item.mirror;
     j["reference"] = item.reference;
     j["value"]     = item.value;
-    j["footprint"] = item.footprint;
+    j["footprint"] = item.effective_footprint();   //实例覆盖或定义默认，AI 看到的是生效值
     j["pins"]      = pins_json(item);
     return j;
 }
@@ -166,7 +166,7 @@ void RegisterCanvasTools(ToolRegistry& reg, Canvas* canvas){
                 j["mirror"]    = item->mirror;
                 j["reference"] = item->reference;
                 j["value"]     = item->value;
-                j["footprint"] = item->footprint;
+                j["footprint"] = item->effective_footprint();   //生效值（含定义默认）
                 if(item->metadata){
                     j["category"] = item->metadata->get_category();
                     Json::Value params(Json::objectValue);

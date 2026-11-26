@@ -1,4 +1,5 @@
 #pragma once
+#include<cstddef>
 #include<string>
 #include<map>
 #include<vector>
@@ -28,6 +29,13 @@ struct MetaDataParameter{
     std::string default_value;
     bool editable = true;
     std::vector<std::string> choices;
+};
+
+// 一个可选的 KiCad 封装。
+// pads 是该封装的焊盘总数，用于按元件引脚数过滤候选；0 表示未知（不过滤）。
+struct MetaDataFootprint{
+    std::string name;   // "库:封装"，如 "Package_DIP:DIP-14_W7.62mm"
+    int pads = 0;
 };
 
 // 元件元数据基类：每个元件在 src/metadata/ 下的多个JSON文件中有一条定义，
@@ -78,6 +86,28 @@ public:
     std::string footprint;
     std::string value;
     std::string value_parameter;   //值来自哪个参数（如 "resistance"）
+
+    // 可选封装候选（来自 src/metadata/footprint_catalog.json，按 type/category 匹配）。
+    // 定义默认 footprint 始终作为第一项存在；属性栏据此生成下拉列表。
+    std::vector<MetaDataFootprint> footprint_choices;
+
+    // 按元件引脚数返回可用封装名：默认封装始终保留，其余候选要求 pads 未知
+    // 或 pads >= pin_count。名字去重，保持候选表顺序。
+    std::vector<std::string> usable_footprints(std::size_t pin_count) const{
+        std::vector<std::string> names;
+        auto add = [&](const std::string& name){
+            if(name.empty()) return;
+            for(const std::string& existing : names)
+                if(existing == name) return;
+            names.push_back(name);
+        };
+        add(footprint);   // 定义默认值永远可用，即使候选表把它标成小封装
+        for(const MetaDataFootprint& choice : footprint_choices){
+            if(choice.pads == 0 || choice.pads >= static_cast<int>(pin_count))
+                add(choice.name);
+        }
+        return names;
+    }
 
     // 显式引脚定义；为空时画布/网表层才回退到旧启发式。
     std::vector<MetaDataPin> pins;

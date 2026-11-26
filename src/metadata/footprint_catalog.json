@@ -1,0 +1,131 @@
+{
+  "file": "footprint_catalog.json",
+  "schema_version": "1.0",
+  "description": "封装候选表：按元件类型(type)或类别(category)给出可选的 KiCad 封装名。pads 是封装焊盘总数，用于按元件引脚数过滤；0 表示未知、不过滤。types 优先于 categories。",
+  "types": {
+    "RESISTOR": [
+      { "name": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal", "pads": 2 },
+      { "name": "Resistor_SMD:R_0603_1608Metric", "pads": 2 },
+      { "name": "Resistor_SMD:R_0805_2012Metric", "pads": 2 },
+      { "name": "Resistor_SMD:R_1206_3216Metric", "pads": 2 }
+    ],
+    "CAPACITOR": [
+      { "name": "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", "pads": 2 },
+      { "name": "Capacitor_THT:CP_Radial_D5.0mm_P2.50mm", "pads": 2 },
+      { "name": "Capacitor_SMD:C_0603_1608Metric", "pads": 2 },
+      { "name": "Capacitor_SMD:C_0805_2012Metric", "pads": 2 }
+    ],
+    "INDUCTOR": [
+      { "name": "Inductor_THT:L_Axial_L11.0mm_D4.5mm_P15.24mm_Horizontal_Fastron_MECC", "pads": 2 },
+      { "name": "Inductor_SMD:L_0603_1608Metric", "pads": 2 },
+      { "name": "Inductor_SMD:L_0805_2012Metric", "pads": 2 }
+    ],
+    "Miscellaneous-COM-ADC": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "pads": 8 }
+    ],
+    "Miscellaneous-COM-DAC": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "pads": 8 }
+    ],
+    "Miscellaneous-COM-Optocoupler": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "pads": 8 }
+    ],
+    "Miscellaneous-COM-Crystal_Oscillator": [
+      { "name": "Crystal:Crystal_AT310_D3.0mm_L10.0mm_Vertical", "pads": 2 },
+      { "name": "Crystal:Crystal_SMD_5032-2Pin_5.0x3.2mm", "pads": 2 }
+    ]
+  },
+  "categories": {
+    "Resistor": [
+      { "name": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal", "pads": 2 },
+      { "name": "Resistor_SMD:R_0603_1608Metric", "pads": 2 },
+      { "name": "Resistor_SMD:R_0805_2012Metric", "pads": 2 },
+      { "name": "Resistor_SMD:R_1206_3216Metric", "pads": 2 }
+    ],
+    "Capacitor": [
+      { "name": "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", "pads": 2 },
+      { "name": "Capacitor_THT:CP_Radial_D5.0mm_P2.50mm", "pads": 2 },
+      { "name": "Capacitor_SMD:C_0603_1608Metric", "pads": 2 },
+      { "name": "Capacitor_SMD:C_0805_2012Metric", "pads": 2 }
+    ],
+    "Inductor": [
+      { "name": "Inductor_THT:L_Axial_L11.0mm_D4.5mm_P15.24mm_Horizontal_Fastron_MECC", "pads": 2 },
+      { "name": "Inductor_SMD:L_0603_1608Metric", "pads": 2 },
+      { "name": "Inductor_SMD:L_0805_2012Metric", "pads": 2 }
+    ],
+    "Diode": [
+      { "name": "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal", "pads": 2 },
+      { "name": "LED_THT:LED_D5.0mm", "pads": 2 },
+      { "name": "Diode_SMD:D_SOD-323", "pads": 2 },
+      { "name": "Diode_SMD:D_SMA", "pads": 2 },
+      { "name": "LED_SMD:LED_0603_1608Metric", "pads": 2 }
+    ],
+    "Fuse": [
+      { "name": "Fuse:Fuse_1206_3216Metric", "pads": 2 },
+      { "name": "Fuse:Fuse_0603_1608Metric", "pads": 2 }
+    ],
+    "Connector": [
+      { "name": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical", "pads": 2 },
+      { "name": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical", "pads": 3 },
+      { "name": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical", "pads": 4 },
+      { "name": "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical", "pads": 8 }
+    ],
+    "Switch": [
+      { "name": "Button_Switch_THT:Push_E-Switch_KS01Q01", "pads": 2 },
+      { "name": "Button_Switch_THT:SW_CK_JS202011AQN_DPDT_Angled", "pads": 6 },
+      { "name": "Button_Switch_THT:SW_CK_JS202011CQN_DPDT_Straight", "pads": 6 }
+    ],
+    "Relay": [
+      { "name": "Relay_THT:Relay_1-Form-A_Schrack-RYII_RM5mm", "pads": 4 },
+      { "name": "Relay_THT:Relay_1-Form-C_Schrack-RYII_RM3.2mm", "pads": 5 }
+    ],
+    "Transistor": [
+      { "name": "Package_TO_SOT_THT:TO-92_Inline", "pads": 3 },
+      { "name": "Package_TO_SOT_SMD:SOT-23", "pads": 3 },
+      { "name": "Package_TO_SOT_THT:TO-220-3_Vertical", "pads": 3 }
+    ],
+    "IC": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_DIP:DIP-14_W7.62mm", "pads": 14 },
+      { "name": "Package_DIP:DIP-16_W7.62mm", "pads": 16 },
+      { "name": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "pads": 8 },
+      { "name": "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm", "pads": 14 },
+      { "name": "Package_SO:SOIC-16_3.9x9.9mm_P1.27mm", "pads": 16 },
+      { "name": "Package_SO:TSSOP-14_4.4x5mm_P0.65mm", "pads": 14 }
+    ],
+    "LogicGate": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_DIP:DIP-14_W7.62mm", "pads": 14 },
+      { "name": "Package_DIP:DIP-16_W7.62mm", "pads": 16 },
+      { "name": "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm", "pads": 14 },
+      { "name": "Package_SO:TSSOP-14_4.4x5mm_P0.65mm", "pads": 14 }
+    ],
+    "Sequential": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_DIP:DIP-14_W7.62mm", "pads": 14 },
+      { "name": "Package_DIP:DIP-16_W7.62mm", "pads": 16 },
+      { "name": "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm", "pads": 14 },
+      { "name": "Package_SO:TSSOP-14_4.4x5mm_P0.65mm", "pads": 14 }
+    ],
+    "Timing": [
+      { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
+      { "name": "Package_DIP:DIP-14_W7.62mm", "pads": 14 },
+      { "name": "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm", "pads": 14 }
+    ],
+    "Audio": [
+      { "name": "Buzzer_Beeper:Buzzer_12x9.5RM7.6", "pads": 2 }
+    ],
+    "Antenna": [
+      { "name": "RF_Antenna:Johanson_2450AT18x100", "pads": 1 },
+      { "name": "TestPoint:TestPoint_Pad_D1.0mm", "pads": 1 }
+    ],
+    "Miscellaneous": [
+      { "name": "TestPoint:TestPoint_Pad_D1.0mm", "pads": 1 }
+    ],
+    "Transformer": [
+      { "name": "Transformer_THT:Transformer_37x44", "pads": 0 }
+    ]
+  }
+}

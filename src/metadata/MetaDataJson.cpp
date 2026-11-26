@@ -11,6 +11,7 @@
 #include<set>
 #include<map>
 #include<unordered_map>
+#include<utility>
 #include<vector>
 
 namespace{
@@ -37,6 +38,7 @@ struct Definition{
     std::vector<MetaDataPin> pins;
     std::map<std::string, MetaDataParameter> parameter_defs;
     std::map<std::string, std::string> legacy_pin_numbers;
+    std::vector<MetaDataFootprint> footprint_choices;
 };
 
 std::string scalar_to_string(const Json::Value& v){
@@ -143,6 +145,112 @@ std::vector<wxString> metadata_dirs(){
     return std::vector<wxString>(dirs.begin(), dirs.end());
 }
 
+//---- 封装候选表（src/metadata/footprint_catalog.json）----
+// 结构与元件元数据文件分开：候选表不含 components，不会进入元件注册表。
+struct FootprintCatalog{
+    std::map<std::string, std::vector<MetaDataFootprint>> by_type;
+    std::map<std::string, std::vector<MetaDataFootprint>> by_category;
+};
+
+std::vector<MetaDataFootprint> parse_footprint_list(const Json::Value& list){
+    std::vector<MetaDataFootprint> out;
+    if(!list.isArray()) return out;
+    for(const Json::Value& item : list){
+        MetaDataFootprint choice;
+        if(item.isString()){
+            choice.name = item.asString();
+        }else if(item.isObject()){
+            choice.name = item.get("name", "").asString();
+            if(item.isMember("pads")) choice.pads = item["pads"].asInt();
+        }
+        if(choice.name.empty()) continue;
+        out.push_back(std::move(choice));
+    }
+    return out;
+}
+
+void load_footprint_catalog_file(const wxString& path, FootprintCatalog& catalog){
+    std::ifstream ifs(path.ToStdString());
+    if(!ifs) return;
+    Json::Value root;
+    Json::CharReaderBuilder builder;
+    std::string errs;
+    if(!Json::parseFromStream(builder, ifs, &root, &errs)) return;
+
+    auto load_group = [&](const char* key,
+                          std::map<std::string, std::vector<MetaDataFootprint>>& target){
+        const Json::Value& group = root[key];
+        if(!group.isObject()) return;
+        for(const std::string& name : group.getMemberNames()){
+            std::vector<MetaDataFootprint> choices = parse_footprint_list(group[name]);
+            if(!choices.empty()) target[name] = std::move(choices);
+        }
+    };
+    load_group("types", catalog.by_type);
+    load_group("categories", catalog.by_category);
+}
+
+// 候选表只加载一次：优先当前目录，其次 exe 目录的上一级（与元数据目录策略一致）。
+const FootprintCatalog& footprint_catalog(){
+    static const FootprintCatalog catalog = [](){
+        FootprintCatalog result;
+        for(const wxString& dir : metadata_dirs()){
+            const wxString path = dir + wxFILE_SEP_PATH + wxT("footprint_catalog.json");
+            if(!wxFileName(path).FileExists()) continue;
+            load_footprint_catalog_file(path, result);
+            break;   // 只合并第一个存在的候选表，避免两个基准各加载一份
+        }
+        return result;
+    }();
+    return catalog;
+}
+
+// 把类型/类别候选合并进定义：默认封装永远排第一，其余按候选表顺序去重。
+void apply_footprint_choices(Definition& d){
+    std::vector<MetaDataFootprint> choices;
+    auto add = [&](const MetaDataFootprint& choice){
+        if(choice.name.empty()) return;
+        for(MetaDataFootprint& existing : choices){
+            if(existing.name == choice.name){
+                if(existing.pads == 0) existing.pads = choice.pads;
+                return;
+            }
+        }
+        choices.push_back(choice);
+    };
+
+    const FootprintCatalog& catalog = footprint_catalog();
+    const std::vector<MetaDataFootprint>* presets = nullptr;
+    const auto typeIt = catalog.by_type.find(d.type);
+    if(typeIt != catalog.by_type.end()){
+        presets = &typeIt->second;
+    }else{
+        const auto categoryIt = catalog.by_category.find(d.category);
+        if(categoryIt != catalog.by_category.end()) presets = &categoryIt->second;
+    }
+    if(presets){
+        for(const MetaDataFootprint& choice : *presets) add(choice);
+    }
+
+    // 默认封装插到最前面；若候选表已有同名项，沿用它的 pads。
+    if(!d.footprint.empty()){
+        int pads = 0;
+        for(const MetaDataFootprint& choice : choices){
+            if(choice.name == d.footprint){ pads = choice.pads; break; }
+        }
+        choices.erase(std::remove_if(choices.begin(), choices.end(),
+                                     [&](const MetaDataFootprint& choice){
+                                         return choice.name == d.footprint;
+                                     }),
+                      choices.end());
+        MetaDataFootprint fallback;
+        fallback.name = d.footprint;
+        fallback.pads = pads;
+        choices.insert(choices.begin(), std::move(fallback));
+    }
+    d.footprint_choices = std::move(choices);
+}
+
 // 解析一个JSON文件，把其中所有元件定义写入索引（name/name_en/type 三个键都指向同一定义）
 void load_json_file(const wxString& path,
                     std::unordered_map<std::string, Definition>& index){
@@ -196,9 +304,11 @@ void load_json_file(const wxString& path,
         parse_parameter_block(c["params"], d);
         if(c.isMember("pin_numbers"))
             parse_legacy_pin_numbers(scalar_to_string(c["pin_numbers"]), d.legacy_pin_numbers);
-        // 值/封装是实例可覆盖属性；保留在 params 中以便属性栏继续显示与编辑。
+        // 值仍是通用参数（属性栏可编辑）；封装是结构化属性，不再塞进 params：
+        // 避免属性栏出现第二个封装编辑框，也避免实例覆盖与定义默认成为双来源。
         if(!d.value.empty()) d.params["value"] = d.value;
-        if(!d.footprint.empty()) d.params["footprint"] = d.footprint;
+        d.params.erase("footprint");
+        apply_footprint_choices(d);
 
         // 标准字段与结构化字段之外的所有标量键值对 -> 通用参数表。
         // 这样旧元数据仍能工作，同时不再让结构字段污染实例参数。
@@ -282,6 +392,7 @@ void copy_definition(const Definition& d, MetaData* m){
     m->definition_version = d.definition_version;
     m->reference_prefix = d.reference_prefix;
     m->footprint = d.footprint;
+    m->footprint_choices = d.footprint_choices;
     m->value = d.value;
     m->value_parameter = d.value_parameter;
     m->pins = d.pins;

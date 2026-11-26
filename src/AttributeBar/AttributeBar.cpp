@@ -4,9 +4,25 @@
 
 #include<wx/statline.h>
 #include<wx/scrolwin.h>
+#include<wx/combobox.h>
+#include<wx/weakref.h>
 #include"../Theme/Theme.hpp"
 
+#include<memory>
+#include<string>
 #include<vector>
+
+namespace{
+
+// 封装名首尾空白会变成导出网表里的脏字符串；只裁空白，不改大小写。
+std::string trim_footprint(const std::string& text){
+    const std::size_t begin = text.find_first_not_of(" \t\r\n");
+    if(begin == std::string::npos) return std::string();
+    const std::size_t end = text.find_last_not_of(" \t\r\n");
+    return text.substr(begin, end - begin + 1);
+}
+
+} // namespace
 
 AttributeBar::AttributeBar(wxWindow* parent)
     : CardPanel(parent, wxID_ANY, wxString::FromUTF8("属性"), false,
@@ -96,8 +112,26 @@ void AttributeBar::rebuild(){
 
     // 元数据信息（可编辑，写回该元件自己的MetaData）
     if(md){
+        const std::string category = md->get_category();
         add_label_value(grid, wxString::FromUTF8("类别"),
-                        wxString::FromUTF8(md->get_category().c_str()));   //类别只读（结构性）
+                        wxString::FromUTF8(category.c_str()));   //类别只读（结构性）
+
+        // 封装：物理元件的候选来自 footprint_catalog.json；导线/电源地/仿真端子不提供编辑。
+        const bool is_wire = dynamic_cast<Linking*>(current_item) != nullptr;
+        if(is_wire){
+            // 导线/总线没有物理封装，不显示这一行
+        }else if(simulation_terminal){
+            add_label_value(grid, wxString::FromUTF8("封装"),
+                            wxString::FromUTF8("TestPoint（导出时自动使用）"),
+                            UiTheme::TextSecondary);
+        }else if(category == "Ground" || category == "Source"){
+            add_label_value(grid, wxString::FromUTF8("封装"),
+                            wxString::FromUTF8("（不参与 PCB 导出）"),
+                            UiTheme::TextSecondary);
+        }else{
+            add_footprint_value(grid, current_item);
+        }
+
         add_editable_value(grid, wxString::FromUTF8("描述"),
                            "description", wxString::FromUTF8(md->get_description().c_str()));
 
@@ -116,6 +150,8 @@ void AttributeBar::rebuild(){
             "inputs", "outputs", "DataBits",
         };
         for(const auto& kv : md->get_params()){
+            //封装已有专用下拉框；旧内存里若残留 params["footprint"] 也不重复显示
+            if(kv.first == "footprint") continue;
             if(is_gate){
                 bool skip = false;
                 for(const std::string& h : hidden){
@@ -154,6 +190,167 @@ void AttributeBar::set_metadata_value(MetaData* md, const std::string& key,
     }
     if(key == "description"){ md->set_description(value); return; }
     md->params[key] = value;
+}
+
+//封装行“标签: [可编辑下拉框]”
+//候选 = 定义默认 + footprint_catalog 中与引脚数兼容的项 + 当前实例值（自定义/旧项目）。
+//输入框同时兼作搜索框：输入任意子串会过滤下拉候选（不区分大小写）。
+void AttributeBar::add_footprint_value(wxSizer* sizer, CanvasItem* item){
+    if(!item) return;
+    wxWindow* parent = scroller_ ? static_cast<wxWindow*>(scroller_) : this;
+    wxStaticText* lbl = new wxStaticText(parent, wxID_ANY, wxString::FromUTF8("封装"));
+    lbl->SetForegroundColour(UiTheme::TextSecondary);
+
+    std::vector<std::string> choices;
+    if(item->metadata){
+        // 引脚数用元件定义的显式引脚数；旧定义没有引脚时不过滤（0 表示未知）。
+        choices = item->metadata->usable_footprints(item->metadata->pins.size());
+    }
+    const std::string current = item->effective_footprint();
+    if(!current.empty()){
+        bool found = false;
+        for(const std::string& choice : choices){
+            if(choice == current){ found = true; break; }
+        }
+        if(!found) choices.insert(choices.begin(), current);
+    }
+
+    wxArrayString items;
+    for(const std::string& choice : choices)
+        items.Add(wxString::FromUTF8(choice.c_str()));
+
+    wxComboBox* combo = new wxComboBox(parent, wxID_ANY,
+                                       wxString::FromUTF8(current.c_str()),
+                                       wxDefaultPosition, wxSize(160, -1),
+                                       items, wxTE_PROCESS_ENTER);
+    combo->SetBackgroundColour(UiTheme::Surface);
+    combo->SetForegroundColour(UiTheme::Text);
+    combo->SetMinSize(wxSize(160, -1));
+    combo->SetToolTip(wxString::FromUTF8(current.c_str()));
+
+    // 封装搜索：wxComboBox 没有内置的“子串过滤”，输入时重建自己的候选项，
+    // 只保留包含输入串的项（不区分大小写）。输入框内容不会被改掉：
+    // wxComboBox::Clear 会连文本一起清空，所以重建后要把原文恢复到光标位置。
+    auto filtering = std::make_shared<bool>(false);
+    auto apply_filter = [combo, items, filtering](const wxString& text, bool popup){
+        if(*filtering) return;
+        *filtering = true;
+
+        const wxString needle = text.Lower();
+        wxArrayString matches;
+        bool has_match = false;
+        bool exact_match = false;
+        for(const wxString& item : items){
+            if(item == text) exact_match = true;
+            if(needle.empty() || item.Lower().Find(needle) != wxNOT_FOUND){
+                matches.Add(item);
+                has_match = true;
+            }
+        }
+        // 输入完整候选名时不缩小列表、也不再自动展开：这通常是从下拉里点选
+        // 或直接粘贴完整封装名，再过滤只会让列表只剩一项。
+        if(exact_match){
+            matches = items;
+            has_match = false;
+        }
+        // 没有匹配时恢复完整列表：用户可能正在输入候选表之外的自定义封装名。
+        if(matches.IsEmpty()) matches = items;
+
+        const wxString current_text = combo->GetValue();
+        const long insertion = combo->GetInsertionPoint();
+        combo->Freeze();
+        combo->Clear();          // 会同时清空文本，下面恢复
+        for(const wxString& item : matches) combo->Append(item);
+        combo->ChangeValue(current_text);
+        combo->SetInsertionPoint(insertion);
+        combo->Thaw();
+
+        *filtering = false;
+        // 有匹配且用户正在这个输入框里打字时才自动展开，避免输入自定义名字
+        // 时反复弹出完整列表，也避免程序化改值（如载入项目）时突然弹下拉。
+        if(popup && has_match && !needle.empty() && combo->HasFocus()) combo->Popup();
+    };
+
+    auto commit = [this, item, combo, filtering, items, apply_filter](){
+        if(updating || *filtering || !item) return;   //重建/过滤期间的事件：忽略
+
+        // 搜索到一半就回车/点走时，不要把 "0805" 这种搜索词当封装写进网表：
+        // 恰好一个候选时直接采用它；匹配多个候选时恢复原来的生效封装。
+        const wxString typed = combo->GetValue();
+        const std::string trimmed = trim_footprint(typed.ToStdString());
+        std::string value = trimmed;
+        if(!trimmed.empty()){
+            const wxString query = wxString::FromUTF8(trimmed.c_str()).Lower();
+            int match_count = 0;
+            std::string only_match;
+            bool exact = false;
+            for(const wxString& candidate : items){
+                if(candidate == typed){ exact = true; break; }
+                if(candidate.Lower().Find(query) != wxNOT_FOUND){
+                    ++match_count;
+                    only_match = candidate.ToStdString();
+                }
+            }
+            if(!exact){
+                if(match_count == 1)
+                    value = only_match;
+                else if(match_count > 1)
+                    value = item->effective_footprint();
+            }
+        }
+
+        set_footprint_value(item, value);
+        const wxString normalized = wxString::FromUTF8(item->effective_footprint().c_str());
+        if(combo->GetValue() != normalized) combo->ChangeValue(normalized);
+        combo->SetToolTip(normalized);
+        // 选定/失焦/回车后恢复完整候选列表，下次点开下拉仍能看到所有封装。
+        apply_filter(wxEmptyString, false);
+    };
+    // 聚焦时全选当前封装名：用户直接输入 "0805" 就是替换成搜索词，
+    // 而不是在很长的默认封装名末尾追加。
+    combo->Bind(wxEVT_SET_FOCUS, [combo](wxFocusEvent& e){
+        // 控件可能在 CallAfter 执行前被属性栏重建销毁，用 weak ref 避免悬空
+        wxWeakRef<wxComboBox> weak(combo);
+        combo->CallAfter([weak]{
+            if(weak) weak->SelectAll();
+        });
+        e.Skip();
+    });
+    combo->Bind(wxEVT_TEXT, [apply_filter, combo](wxCommandEvent&){
+        apply_filter(combo->GetValue(), true);
+    });
+    combo->Bind(wxEVT_COMBOBOX, [commit, combo](wxCommandEvent&){
+        // 过滤后的列表里选中的是完整封装名；显式取列表项，避免依赖
+        // Windows 在 CBN_SELCHANGE 与 EN_CHANGE 之间的先后顺序。
+        const int selection = combo->GetSelection();
+        if(selection != wxNOT_FOUND) combo->ChangeValue(combo->GetString(selection));
+        commit();
+    });
+    combo->Bind(wxEVT_TEXT_ENTER, [commit](wxCommandEvent&){ commit(); });
+    combo->Bind(wxEVT_KILL_FOCUS, [commit](wxFocusEvent& e){ commit(); e.Skip(); });
+
+    sizer->Add(lbl, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    sizer->Add(combo, 1, wxEXPAND);
+}
+
+//把封装写回【当前元件实例】：
+//空值或等于定义默认值 -> 清空实例覆盖（表示跟随定义默认）；否则存实例覆盖。
+//封装是结构化属性，不再同步写 metadata->params["footprint"]，避免双来源。
+void AttributeBar::set_footprint_value(CanvasItem* item, const std::string& value){
+    if(!item) return;
+    const std::string before = item->effective_footprint();
+    const std::string trimmed = trim_footprint(value);
+    const std::string default_footprint =
+        item->metadata ? item->metadata->footprint : std::string();
+
+    if(trimmed.empty() || trimmed == default_footprint)
+        item->footprint.clear();
+    else
+        item->footprint = trimmed;
+
+    //只有生效封装真的变了才标记未保存
+    if(item->effective_footprint() != before && edited_callback)
+        edited_callback();
 }
 
 //只读行“标签: 值”

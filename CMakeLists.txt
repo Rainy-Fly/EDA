@@ -106,6 +106,10 @@ if(WIN32)
     set(BUILD_SHARED_LIBS OFF)
     set(BUILD_STATIC_LIBS ON)
     set(BUILD_CURL_EXE OFF)
+    # curl 子工程不要测试；但本项目自己的自检也看 BUILD_TESTING（文件末尾 include(CTest)），
+    # 所以先存下外层开关，curl 配置完再恢复，否则 Windows 下 metadata/projectxml/netlist
+    # 自检目标会被静默跳过。
+    set(TINYEDA_SAVED_BUILD_TESTING "${BUILD_TESTING}")
     set(BUILD_TESTING OFF)
     set(BUILD_EXAMPLES OFF)
     set(BUILD_LIBCURL_DOCS OFF)
@@ -154,6 +158,11 @@ else()
 
 endif()
 
+# 恢复外层的自检开关（curl 只需要在它自己的配置阶段关闭 BUILD_TESTING）。
+if(DEFINED TINYEDA_SAVED_BUILD_TESTING)
+    set(BUILD_TESTING "${TINYEDA_SAVED_BUILD_TESTING}")
+endif()
+
 
 # =========================
 # 源文件
@@ -197,8 +206,10 @@ add_executable(
 
 if(WIN32)
 
-    # 资源脚本：只往 exe 里嵌 comctl32 v6 清单（见 src/TinyEDA.rc / src/TinyEDA.manifest）。
-    # -I 指向 src/ 是让 rc 编译器能按名字找到清单文件（rc.exe 和 windres 都接受 -I）
+    # 资源脚本：往 exe 里嵌两样东西（见 src/TinyEDA.rc）：
+    #   1) comctl32 v6 应用程序清单（src/TinyEDA.manifest）
+    #   2) 程序图标（src/assets/TinyEDA.ico，多尺寸 16~256）
+    # -I 指向 src/ 是让 rc 编译器能按名字找到清单/图标文件（rc.exe 和 windres 都接受 -I）
     target_sources(TinyEDA PRIVATE src/TinyEDA.rc)
     set_source_files_properties(src/TinyEDA.rc PROPERTIES
         COMPILE_FLAGS "-I\"${CMAKE_CURRENT_SOURCE_DIR}/src\"")
@@ -285,14 +296,18 @@ if(BUILD_TESTING)
     add_test(NAME netlist_selftest COMMAND netlist_selftest)
 
     # OrCAD PCB2 网表导出器自检（对照 KiCad 文档的 OrcadPCB2 参考实现）。
-    add_executable(
-        orcad_netlist_selftest
-        src/Netlist/PcbNetlistBuilder.cpp
-        src/Netlist/OrCadNetlistExporter.cpp
-        tests/orcad_netlist_selftest.cpp
-    )
-    target_link_libraries(orcad_netlist_selftest PRIVATE jsoncpp_lib)
-    add_test(NAME orcad_netlist_selftest COMMAND orcad_netlist_selftest)
+    # 该测试源码在部分工作区里缺失（被 .gitignore/本地清理掉）；用 EXISTS 护栏，
+    # 和上面的 xml_selftest 一样：文件不在就跳过，避免 BUILD_TESTING=ON 时配置直接失败。
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/orcad_netlist_selftest.cpp")
+        add_executable(
+            orcad_netlist_selftest
+            src/Netlist/PcbNetlistBuilder.cpp
+            src/Netlist/OrCadNetlistExporter.cpp
+            tests/orcad_netlist_selftest.cpp
+        )
+        target_link_libraries(orcad_netlist_selftest PRIVATE jsoncpp_lib)
+        add_test(NAME orcad_netlist_selftest COMMAND orcad_netlist_selftest)
+    endif()
 
     # XML 2.0 读写与 1.0 兼容迁移的独立测试（不依赖 Canvas/GUI 主程序）。
     add_executable(
