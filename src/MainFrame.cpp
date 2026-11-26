@@ -14,8 +14,11 @@
 #include"./Canva/SimulationBridge.hpp"
 #include"./Simulation/SimulationProject.hpp"
 #include"./Simulation/SimulationSession.hpp"
+#include"./ERC/ErcChecker.hpp"
+#include"./ERC/ErcPanel.hpp"
 #include"./Theme/Theme.hpp"
 #include"./Theme/ThemedSplitter.hpp"
+#include<vector>
 
 //先摘掉属性栏的回调：它指向下面的FileActions，必须在成员析构前断开
 MainFrame::~MainFrame(){
@@ -75,12 +78,14 @@ MainFrame::MainFrame()
       splitter(nullptr),
       work_splitter(nullptr),
       right_splitter(nullptr),
+      erc_splitter(nullptr),
       canvas_splitter(nullptr),
       left_panel(nullptr),
       palette(nullptr),
       explorer(nullptr),
       canvas(nullptr),
       verilog_panel(nullptr),
+      erc_panel(nullptr),
       attribute_bar(nullptr),
       agent_area(nullptr){
         SetBackgroundColour(UiTheme::Page);
@@ -113,7 +118,8 @@ MainFrame::MainFrame()
     //分栏结构（类似 Logisim）：
     //  splitter(外层竖分) = left_panel(调色板+资源树) | work_splitter
     //  work_splitter(中层横分) = right_splitter | agent_area（AI面板，默认隐藏）
-    //  right_splitter(内层竖分) = canvas_splitter | attribute_bar
+    //  right_splitter(内层竖分) = erc_splitter | attribute_bar
+    //  erc_splitter(内层竖分) = canvas_splitter | erc_panel（ERC结果面板，默认隐藏）
     //  canvas_splitter(内层竖分) = canvas | verilog_panel（Verilog代码面板，默认隐藏）
     //统一带 wxSP_LIVE_UPDATE：不加这个样式时，拖动分栏画的是一条 2px 纯黑的"跟踪线"
     //（wxSplitterWindow 默认的 m_sashTrackerPen 就是 wxBLACK）；加上后窗格实时缩放、没有黑线。
@@ -122,10 +128,12 @@ MainFrame::MainFrame()
     splitter = new ThemedSplitter(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, split_style);
     work_splitter = new ThemedSplitter(splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, split_style);
     right_splitter = new ThemedSplitter(work_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, split_style);
-    canvas_splitter = new ThemedSplitter(right_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, split_style);
+    erc_splitter = new ThemedSplitter(right_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, split_style);
+    canvas_splitter = new ThemedSplitter(erc_splitter, wxID_ANY, wxDefaultPosition, wxDefaultSize, split_style);
     left_panel    = new wxPanel(splitter);
     canvas        = new Canvas(canvas_splitter);
     verilog_panel = new VerilogPanelUI::VerilogPanel(canvas_splitter, canvas);
+    erc_panel     = new ErcPanelUI::ErcPanel(erc_splitter);
     attribute_bar = new AttributeBar(right_splitter);
     //左侧栏：元件调色板在上、资源树在下（调色板需要canvas指针，所以在canvas之后创建）
     palette       = new ToolBar(left_panel, canvas);
@@ -143,13 +151,16 @@ MainFrame::MainFrame()
     splitter->SetBackgroundColour(UiTheme::Page);
     work_splitter->SetBackgroundColour(UiTheme::Page);
     right_splitter->SetBackgroundColour(UiTheme::Page);
+    erc_splitter->SetBackgroundColour(UiTheme::Page);
     canvas_splitter->SetBackgroundColour(UiTheme::Page);
 
     splitter->SetMinimumPaneSize(150);
     splitter->SplitVertically(left_panel, work_splitter, 250);
 
     right_splitter->SetMinimumPaneSize(120);
-    right_splitter->SplitHorizontally(canvas_splitter, attribute_bar, 560);  //画布区在上，属性栏在下
+    //注意：wxSplitterWindow 只能管理自己的子窗口。canvas_splitter 现在的父窗口是
+    //erc_splitter（ERC 面板分栏），所以这里拆的是 erc_splitter，不能再传 canvas_splitter
+    right_splitter->SplitHorizontally(erc_splitter, attribute_bar, 560);  //画布区在上，属性栏在下
 
     //Verilog 代码面板：先建立左画布/右面板的分栏，再摘除面板实现默认隐藏
     //（Unsplit 不销毁窗口，显示时用 SplitVertically 重新接回，可拉伸宽度）
@@ -158,6 +169,16 @@ MainFrame::MainFrame()
     canvas_splitter->Unsplit(verilog_panel);
     verilog_panel->Hide();
     verilog_panel->set_applied_callback([this]{ file_actions->mark_modified(); });
+
+    //ERC 结果面板：先建立左画布区/右面板的分栏，再默认隐藏
+    //（工具 → ERC 校验 后弹出；Unsplit 不销毁窗口，显示时重新接回，可拉伸宽度）
+    erc_splitter->SetMinimumPaneSize(80);
+    erc_splitter->SplitVertically(canvas_splitter, erc_panel, -340);
+    erc_splitter->Unsplit(erc_panel);
+    erc_panel->Hide();
+    erc_panel->SetCloseHandler([this]{ SetErcPanelVisible(false); });
+    //面板里的「重新检查」按钮：等价于再点一次 工具 → ERC 校验
+    erc_panel->set_rerun_callback([this]{ RunErc(); });
 
     work_splitter->SetMinimumPaneSize(120);
     //AI 面板：建立右分栏布局并默认隐藏（功能面板菜单可切换）
@@ -231,11 +252,16 @@ MainFrame::MainFrame()
     simulation = std::make_unique<Simulation::SimulationSession>();
     canvas->set_simulation(simulation.get());
     //画布内容变化（放置/删除/拖动/连线/加载）后去抖重建，批量加载只算一次
-    canvas->set_simulation_dirty_callback([this]{ ScheduleSimulationRebuild(); });
+    canvas->set_simulation_dirty_callback([this]{
+        ScheduleSimulationRebuild();
+        //电路变了：上次 ERC 的红色标注已被画布清掉，面板上也标注结果已过期
+        if(erc_panel && erc_visible) erc_panel->set_stale();
+    });
     //模拟菜单：运行/暂停、单步时钟
     Bind(wxEVT_MENU, &MainFrame::OnRunPause, this, ID_RUN_PAUSE);
     Bind(wxEVT_MENU, &MainFrame::OnTick, this, ID_TICK);
     Bind(wxEVT_MENU, &MainFrame::OnSimulationDiagnostics, this, ID_SIM_DIAGNOSTICS);
+    Bind(wxEVT_MENU, &MainFrame::OnErcCheck, this, ID_ERC_CHECK);
     simulation_timer.SetOwner(this, 1);
     Bind(wxEVT_TIMER, &MainFrame::OnSimulationTimer, this, 1);
     RebuildSimulation();   //启动时先算一次（空画布会显示"无可仿真元件"）
@@ -314,6 +340,73 @@ void MainFrame::OnSimulationDiagnostics(wxCommandEvent&){
     if(buttons) sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
     dialog.SetSizer(sizer);
     dialog.ShowModal();
+}
+
+//---- ERC 校验（工具菜单）----
+
+void MainFrame::OnErcCheck(wxCommandEvent&){
+    RunErc();
+}
+
+//采集画布 → 转成仿真视图 → ERC 检查 → 画布红色标注 + 右侧弹出结果面板 + 状态栏总结。
+//用的采集入口与"保存项目/导出网表/仿真重建"完全一致（CollectFromCanvas），
+//所以 ERC 看到的连接关系与盘上文件、与仿真看到的完全一致
+void MainFrame::RunErc(){
+    if(!canvas) return;
+    DealProjectXML::ProjectInfo info;
+    const DealProjectXML::ProjectData project = DealProjectXML::CollectFromCanvas(canvas, info);
+    const Simulation::SimProject sim_project = SimulationBridge::BuildSimulationProject(project);
+    const Erc::ErcResult result = Erc::check(sim_project);
+
+    //收集 error 级条目对应的元件/导线，交给画布标红（警告不标红，只看面板）
+    std::vector<int> errorComponents;
+    std::vector<int> errorWires;
+    for(const Erc::ErcDiagnostic& diagnostic : result.diagnostics){
+        if(diagnostic.severity != "error") continue;
+        errorComponents.insert(errorComponents.end(),
+                               diagnostic.componentIds.begin(),
+                               diagnostic.componentIds.end());
+        errorWires.insert(errorWires.end(),
+                          diagnostic.wireIds.begin(),
+                          diagnostic.wireIds.end());
+    }
+    canvas->set_erc_errors(errorComponents, errorWires);
+
+    //右侧弹出结果面板（无论通过与否都弹，便于看到完整报告）
+    if(erc_panel) erc_panel->set_result(result);
+    SetErcPanelVisible(true);
+
+    //状态栏总结（数字用全角，避免原生状态栏的字体链接把中文渲染坏）
+    if(GetStatusBar()){
+        wxString text;
+        if(result.ok()){
+            text = (result.warningCount() > 0)
+                ? wxString::Format(wxT("ERC 校验通过：仅 %s 条警告"),
+                                   full_width_int(result.warningCount()))
+                : wxString::FromUTF8("ERC 校验通过：未发现错误");
+        }else{
+            text = wxString::Format(wxT("ERC 校验发现 %s 个错误、%s 条警告"),
+                                    full_width_int(result.errorCount()),
+                                    full_width_int(result.warningCount()));
+        }
+        SetStatusText(text, 0);
+    }
+}
+
+//显示/隐藏右侧 ERC 结果面板（与 Verilog 面板同一套 Unsplit/重新 Split 的接法）
+void MainFrame::SetErcPanelVisible(bool visible){
+    if(!erc_splitter || !erc_panel) return;
+    if(visible == erc_visible) return;
+    erc_visible = visible;
+    if(visible){
+        //显示：画布区在左、ERC 面板在右，可拉伸宽度
+        erc_splitter->SplitVertically(canvas_splitter, erc_panel, -340);
+        erc_panel->Show();
+    }else{
+        //隐藏：从分隔器摘除（不销毁窗口），画布区占满
+        erc_splitter->Unsplit(erc_panel);
+        erc_panel->Hide();
+    }
 }
 
 //运行/暂停：切换后立刻重算一次，并把菜单项文字改成当前可做的动作

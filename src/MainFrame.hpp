@@ -14,6 +14,7 @@ class MenuBar;
 namespace Simulation{ class SimulationSession; }
 namespace Agent{ class AgentArea; class Show; }
 namespace VerilogPanelUI{ class VerilogPanel; }
+namespace ErcPanelUI{ class ErcPanel; }
 
 // 主窗口布局（类似 Logisim）：
 //   左侧栏   = 上：元件调色板(ToolBar：与非门…导线 + 选择/删除/克隆)
@@ -44,19 +45,27 @@ private:
     void RebuildSimulation();                //采集画布 → 适配 → 求值 → 刷新
     void UpdateSimulationStatus();           //状态栏第4段：运行状态/网络数/错误数
 
+    //---- ERC 校验（工具菜单）----
+    void OnErcCheck(wxCommandEvent& e);      //工具 - ERC 校验（入口：菜单项）
+    void RunErc();                           //采集画布 → ERC 检查 → 画布标红 + 弹出结果面板
+    void SetErcPanelVisible(bool visible);   //显示/隐藏右侧 ERC 结果面板
+
     MenuBar* menu_bar;                 //原生菜单栏：顶部命令入口
     wxSplitterWindow* splitter;        //外层分栏（ThemedSplitter）：左侧栏 / 右侧工作区
     wxSplitterWindow* work_splitter;   //中层分栏：画布区 / AI助手区（右侧可拉伸）
     wxSplitterWindow* right_splitter;  //内层分栏：上Canvas / 下AttributeBar
+    wxSplitterWindow* erc_splitter;    //画布区 / ERC结果面板（右侧，默认隐藏）
     wxSplitterWindow* canvas_splitter; //画布 / Verilog代码面板（右侧可挤出）
     wxPanel* left_panel;               //左侧栏容器：上元件调色板 + 下资源树
     ToolBar* palette;                  //元件调色板（与或非门…导线 + 选择/删除/克隆）
     ExplorerPane* explorer;
     Canvas* canvas;
     VerilogPanelUI::VerilogPanel* verilog_panel;   //画布右侧的Verilog代码面板
+    ErcPanelUI::ErcPanel* erc_panel;               //画布右侧的ERC结果面板（默认隐藏）
     AttributeBar* attribute_bar;
     Agent::AgentArea* agent_area;      //AI助手（对话+设置）
     bool verilog_visible = false;      //代码面板是否已挤出
+    bool erc_visible = false;          //ERC结果面板是否已挤出
     //仿真会话（画布只借指针着色；这里拥有它，必须在canvas之前创建、之后销毁）
     std::unique_ptr<Simulation::SimulationSession> simulation;
     wxTimer simulation_timer;          //内容变化后的去抖定时器

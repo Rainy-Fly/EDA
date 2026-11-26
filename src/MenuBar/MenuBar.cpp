@@ -26,6 +26,9 @@ MenuBar::MenuBar(){
     simulate_menu->AppendSeparator();
     simulate_menu->Append(ID_SIM_DIAGNOSTICS, wxString::FromUTF8("仿真诊断(&D)..."));
 
+    wxMenu* tools_menu = new wxMenu;
+    tools_menu->Append(ID_ERC_CHECK, wxString::FromUTF8("ERC 校验(&E)...\tF9"));
+
     wxMenu* panels_menu = new wxMenu;
     panels_menu->AppendCheckItem(ID_SHOW_AGENT,
                                  wxString::FromUTF8("AI 助手面板(&A)\tF12"));
@@ -35,6 +38,7 @@ MenuBar::MenuBar(){
     Append(file_menu, wxString::FromUTF8("文件"));
     Append(edit_menu, wxString::FromUTF8("编辑"));
     Append(simulate_menu, wxString::FromUTF8("模拟"));
+    Append(tools_menu, wxString::FromUTF8("工具"));
     Append(panels_menu, wxString::FromUTF8("功能面板"));
 }
 

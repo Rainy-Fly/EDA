@@ -185,6 +185,24 @@ void Canvas::refresh_simulation_display(){
     update_status();
 }
 
+//----- ERC 校验联动 -----
+
+void Canvas::set_erc_errors(const std::vector<int>& componentIds,
+                            const std::vector<int>& wireIds){
+    erc_error_components_.clear();
+    erc_error_wires_.clear();
+    erc_error_components_.insert(componentIds.begin(), componentIds.end());
+    erc_error_wires_.insert(wireIds.begin(), wireIds.end());
+    Refresh(false);
+}
+
+void Canvas::clear_erc_errors(){
+    if(erc_error_components_.empty() && erc_error_wires_.empty()) return;
+    erc_error_components_.clear();
+    erc_error_wires_.clear();
+    Refresh(false);
+}
+
 void Canvas::set_cursor_callback(std::function<void(const wxPoint&, bool)> callback){
     cursor_callback = std::move(callback);
 }
@@ -240,6 +258,8 @@ void Canvas::notify_changed(){
     if(changed_callback) changed_callback();
     //仿真重建走独立回调：不会覆盖 FileActions 挂在 changed_callback 上的"未保存"标记
     if(simulation_dirty_callback) simulation_dirty_callback();
+    //内容变了，上次 ERC 的红色标注可能已经不对：先清掉，避免误导
+    clear_erc_errors();
 }
 
 //================ 撤销 / 重做（快照式） ================
@@ -312,6 +332,8 @@ void Canvas::apply_undo_state(const DealProjectXML::ProjectData& state){
     //撤销也是一次内容变化：标记未保存 + 让主窗口重建仿真
     if(changed_callback) changed_callback();
     if(simulation_dirty_callback) simulation_dirty_callback();
+    //电路状态变了，上次 ERC 的红色标注不再可信：清掉
+    clear_erc_errors();
     Refresh(false);
 }
 
@@ -843,6 +865,8 @@ void Canvas::clear_all_items(){
     no_connects.clear();
     libraries.clear();
     set_current_item(nullptr);
+    //画布清空（新建/打开项目）：上次 ERC 的红色标注随元件一起失效
+    clear_erc_errors();
     Refresh(false);
     if(simulation_dirty_callback) simulation_dirty_callback();   //新建项目：仿真也要清空
     //清空画布（新建/打开项目）后撤销历史没有意义；撤销/重做内部的重建会被 reset_undo 自行跳过
@@ -1251,6 +1275,13 @@ void Canvas::draw_wires(wxDC& dc){
             }
         }
 
+        //ERC 报错导线：无论仿真电平如何，都以红色粗线标示（优先级最高）
+        const bool erc_error = erc_error_wires_.count(wire->id) > 0;
+        if(erc_error){
+            colour = wxColour(220, 45, 45);
+            width = std::max(width, 3);
+        }
+
         //跳线弧缺口：弧所在的那段导线要断开，交叉处只剩不封口的半圆。
         //缺口半宽 = 弧半径 + 2，保证描边/外发光等更粗的笔划也不会压住弧线。
         //注意半径必须受所在段长度限制：自动布线绕行会产生 kGrid 级短段，
@@ -1285,7 +1316,10 @@ void Canvas::draw_wires(wxDC& dc){
         if(selected){
             draw_wire_path_gapped(dc, wire->points, UiTheme::Brand100, 5, gaps);   //选中：浅青外描边
         }
-        if(has_value && value == Simulation::LogicValue::One && !selected){
+        if(erc_error && !selected){
+            draw_wire_path_gapped(dc, wire->points, wxColour(255, 195, 195), width + 5, gaps);   //ERC：浅红外发光
+        }
+        if(has_value && value == Simulation::LogicValue::One && !selected && !erc_error){
             draw_wire_path_gapped(dc, wire->points, wxColour(175, 240, 205), 7, gaps);   //高电平外发光
         }
         draw_wire_path_gapped(dc, wire->points,
@@ -1534,6 +1568,38 @@ void Canvas::draw_item_state(wxDC& dc, const CanvasItem* item, const wxRect& rec
                 y + (boxH - extent.GetHeight()) / 2);
 }
 
+//ERC 报错元件覆盖层：在报错元件四周画红色圆角外框，右上角加一个红底感叹号。
+//单独一遍画（类似仿真状态覆盖层）：确保不被相邻元件的位图盖住，永远在最上层可见
+void Canvas::draw_erc_overlay(wxDC& dc){
+    if(erc_error_components_.empty()) return;
+    const wxColour kRed(220, 45, 45);
+    for(CanvasItem* item : *canvasItemCollection){
+        if(dynamic_cast<Linking*>(item)) continue;   //导线在 draw_wires 里已标红
+        if(erc_error_components_.find(item->id) == erc_error_components_.end()) continue;
+        const wxRect r = item->display_rect(scale, offset_coords);
+        if(r.width <= 0 || r.height <= 0) continue;
+
+        //红色圆角外框（往外扩 3px，避免压住符号轮廓）
+        dc.SetBrush(*wxTRANSPARENT_BRUSH);
+        dc.SetPen(wxPen(kRed, 2));
+        dc.DrawRoundedRectangle(r.x - 3, r.y - 3, r.width + 6, r.height + 6, 6);
+
+        //右上角红底白字感叹号
+        const int badge = 16;
+        const int bx = r.x + r.width - 4;
+        const int by = r.y - 4;
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(wxBrush(kRed));
+        dc.DrawRoundedRectangle(bx - badge, by, badge, badge, 4);
+        dc.SetTextForeground(*wxWHITE);
+        dc.SetFont(badge_font);
+        const wxString mark = wxString::FromUTF8("!");
+        const wxSize extent = dc.GetTextExtent(mark);
+        dc.DrawText(mark, bx - badge + (badge - extent.GetWidth()) / 2,
+                    by + (badge - extent.GetHeight()) / 2);
+    }
+}
+
 //绘制放置/克隆中的虚影（apply_ghost_alpha已经把它处理成半透明），画在元件之上
 void Canvas::draw_ghost(wxDC& dc){
     if(!ghost) return;
@@ -1606,6 +1672,7 @@ void Canvas::onPaint(wxPaintEvent& event){
     //引脚在元件之上：门/端子的引脚点正好在符号边缘，后画才不会被本体盖住
     draw_pins(dc);
     draw_state_overlay(dc);   //第二遍：端子数值/状态徽标/灯亮光晕（不会被位图盖住）
+    if(has_erc_errors()) draw_erc_overlay(dc);   //ERC 报错元件红色外框（最上层）
     draw_ghost(dc);
 
     //画布与 Page 背景之间的 1px 分界：不改变坐标映射，只描最外圈

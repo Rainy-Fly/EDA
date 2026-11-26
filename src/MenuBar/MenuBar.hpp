@@ -10,6 +10,7 @@ enum{
     ID_EXPORT_KICAD_NETLIST,           //文件 - 导出 KiCad 网表
     ID_EXPORT_ORCAD_NETLIST,           //文件 - 导出 OrCAD PCB2 网表
     ID_EXPORT_VERILOG,                 //文件 - 导出 Verilog（由画布/项目生成）
+    ID_ERC_CHECK,                      //工具 - ERC 校验（电气规则检查）
     ID_SHOW_AGENT,                     //功能面板 - 显示/隐藏 AI 助手面板
     ID_SHOW_VERILOG_PANEL,             //功能面板 - 显示/隐藏代码面板
 };

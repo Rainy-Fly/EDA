@@ -130,6 +130,16 @@ public:
     std::vector<CanvasNoConnect> no_connects;
     std::vector<CanvasLibrary> libraries;
 
+    //----- ERC 校验联动（工具菜单 -> 主窗口 -> 画布）-----
+    //把上次 ERC 检查中报错（error 级）的元件/导线 id 交给画布：
+    //元件画红色圆角外框 + 右上角红底感叹号，导线画红色粗线（浅红外发光）。
+    void set_erc_errors(const std::vector<int>& componentIds,
+                        const std::vector<int>& wireIds);
+    void clear_erc_errors();
+    bool has_erc_errors() const{
+        return !erc_error_components_.empty() || !erc_error_wires_.empty();
+    }
+
 private:
     wxPoint offset_coords; //此窗口左上角在画布坐标系的网格位置
     float scale; //窗口缩放比例 单位pos/coords比
@@ -155,6 +165,10 @@ private:
     bool undo_suppressed = false;                      //撤销/重做/加载期间禁止记录
     std::string undo_last_key;                         //上一步的合并键
     std::chrono::steady_clock::time_point undo_last_time;  //上一步的时间（合并判断用）
+
+    //----- ERC 校验状态（上次检查中报错的画布对象）-----
+    std::unordered_set<int> erc_error_components_;    //报错元件ID（画红色外框）
+    std::unordered_set<int> erc_error_wires_;         //报错导线ID（画红色粗线）
 
     //采集当前画布状态（CollectFromCanvas 的薄封装）
     DealProjectXML::ProjectData capture_undo_state() const;
@@ -222,6 +236,7 @@ private:
     void draw_items(wxDC& dc);  //绘制所有元件的位图（带alpha ⇒ 真透明；画在导线之上）
     void draw_state_overlay(wxDC& dc);   //第二遍：端子方框数值/状态徽标/灯亮光晕/不支持标记
     void draw_item_state(wxDC& dc, const CanvasItem* item, const wxRect& rect); //单个元件的状态标注
+    void draw_erc_overlay(wxDC& dc);   //ERC 报错元件红色外框 + 感叹号（最上层）
     void draw_ghost(wxDC& dc);  //绘制放置/克隆中的虚影（最上层）
     bool wire_hit(Linking* wire, const wxPoint& pos); //点到线段命中检测（窗口px）
     void draw_pins(wxDC& dc); //绘制所有元件的引脚（小圆点，网格对齐）

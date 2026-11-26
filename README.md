@@ -235,6 +235,48 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 
 约束：本阶段只做**组合逻辑**。时钟/触发器/寄存器/时序、传播延迟与波形、总线位宽、子电路、模拟量都留到后续。
 
+### ERC 校验（工具菜单）
+
+工具 → **ERC 校验...**（F9）对当前电路图做一次简单的电气规则检查（Electrical Rule Check），
+检查的是"连线本身有没有问题"，不关心逻辑功能对不对：
+
+| 级别 | 诊断码 | 含义 |
+|---|---|---|
+| 错误 | `ERC_INPUT_UNCONNECTED` | 输入引脚没接任何导线（门/触发器不知道电平） |
+| 错误 | `ERC_INPUT_FLOATING` | 输入接了导线，但整个网络没有任何驱动源 |
+| 错误 | `ERC_NET_OUTPUT_SHORT` | 同一网络上有多个输出端（输出与输出短接，电平冲突） |
+| 错误 | `ERC_NET_MULTIPLE_DRIVERS` | 输出端与电源/地接在同一网络 |
+| 错误 | `ERC_POWER_GROUND_SHORT` | 电源正极与地（电源负极）短接 |
+| 错误 | `ERC_COMPONENT_NO_PINS` | 元件没有引脚定义，无法判断连接 |
+| 错误 | `ERC_COMPONENT_UNCONNECTED` | 门/电源/端子这类关键元件完全没有接线 |
+| 警告 | `ERC_OUTPUT_UNCONNECTED` | 输出引脚没接任何负载 |
+| 警告 | `ERC_OUTPUT_UNDRIVEN` | 输出端子/灯/探针接在没人驱动的网络上，会一直显示未知电平 |
+| 警告 | `ERC_TERMINAL_UNCONNECTED` | 端子/输出元件没接线 |
+| 警告 | `ERC_WIRE_ISOLATED` | 孤立导线：两端都没接到任何元件 |
+| 警告 | `ERC_NET_MULTIPLE_GROUNDS` | 多个电源/地符号接在同一网络（通常无害） |
+| 警告 | `ERC_COMPONENT_UNCONNECTED` | 电阻/电容等被动元件完全没有接线 |
+
+行为：
+
+- **报错的元件在画布上标红**：红色圆角外框 + 右上角红底感叹号；**报错的导线画成红色粗线**（带浅红外发光）。
+  警告只在面板里列出，不标红——避免一张图到处是红色。
+- 同时**在画布右侧弹出「ERC 校验结果」面板**：顶部一行总结（绿=通过 / 橙=仅警告 / 红=有错误），
+  下面是逐条诊断（错误红字、警告橙字），底部「重新检查」按钮等价于再点一次菜单。
+  面板和 Verilog 面板一样可以拖宽，标题栏 `×` 关闭后画布区恢复占满。
+- 电路一改动（放置/删除/移动/连线/撤销），画布上的红色标注会自动清掉，
+  面板的总结行改标"（电路已修改，请重新检查）"，避免看到过期的红框。
+- 连接关系取自与「保存项目 / 导出网表 / 仿真」完全相同的采集入口，所以 ERC 看到的网络和它们一致。
+- 因不模拟开关状态：开关引脚只算"可能有驱动"，不会因为开关另一侧悬空而误报输入悬空；
+  标了 `no_connect` 的引脚有意跳过"未连接"检查。
+- 状态栏第 1 段也会给出本次结果摘要：
+
+```
+ERC 校验发现 ３ 个错误、１ 条警告
+```
+
+> 实现：`src/ERC/ErcChecker.*`（纯逻辑，不依赖 GUI，可单独自检）+ `src/ERC/ErcPanel.*`（结果面板）；
+> 画布侧只有 `Canvas::set_erc_errors/clear_erc_errors` 与覆盖层绘制 `draw_erc_overlay`。
+
 ### 功能面板
 
 顶部菜单的「功能面板」统一放置“需要呼出/收起”的侧面板，目前有两项：
@@ -246,7 +288,7 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 
 - 两个面板标题栏右上角都有 `×`，关闭后菜单勾选同步取消。
 - 菜单展开前会按面板实际可见性重新同步勾选，避免快捷键/关闭按钮与菜单状态不一致。
-- 菜单位置固定在「文件 / 编辑 / 模拟 / 功能面板」，不再单独占用「视图」「Verilog」两个一级菜单。
+- 菜单位置固定在「文件 / 编辑 / 模拟 / 工具 / 功能面板」，不再单独占用「视图」「Verilog」两个一级菜单。
 
 ### 界面主题与动效
 
@@ -312,10 +354,11 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 | `src/metadata/` | 元件元数据 JSON（每个元件一条定义，`type` 是主键）+ JSON 读取器；`footprint_catalog.json` 是按 `type`/`category` 组织的封装候选表（属性栏「封装」下拉框的数据源） |
 | `src/Simulation/` | **仿真核心**（与 GUI/wx 无关，可独立自检）：三值逻辑 `LogicValue`、电路/结果类型、结构校验 `SimulationValidator`、迭代求值 `Simulator`、项目适配 `SimulationAdapter`（连通性并查集 + 元件→角色映射）、会话 `SimulationSession`；自检在 `tests/simulation_selftest.cpp`（61 项）与 `tests/simulation_adapter_selftest.cpp`（47 项） |
 | `src/Canva/SimulationBridge.*` | 项目数据 → 仿真输入的桥接：解析元件引脚并按实例旋转/镜像变换成绝对坐标，搬运导线端点/junction/label/no-connect |
+| `src/ERC/` | **ERC 电气规则检查**：`ErcChecker.*` 是纯逻辑（输入仿真视图 `SimProject`，输出带元件/导线 ID 的诊断列表，不依赖 GUI，可单独自检）；`ErcPanel.*` 是画布右侧的结果面板（`CardPanel`：总结行 + 逐条诊断 + 「重新检查」按钮） |
 | `src/Explorer/` | 左侧栏下半部分的资源树（`CardPanel`）：按类别列出所有元件（天线/音频/…/**门**/…/晶体管 共 16 类，类别名沿用英文类别名的字母序；「门」= `LogicGate`，收纳 `gates.json` 里 7 个逻辑门），点击后进入放置模式 |
 | `src/AttributeBar/` | 画布下方的属性栏（`CardPanel` + `wxScrolledWindow`）：显示并编辑当前元件的元数据；端子会显示“仅用于仿真”提示；调色板/资源树点选时显示待放置预览 |
 | `src/App.cpp`、`src/App.hpp` | 程序入口（`wxIMPLEMENT_APP`，注册图片格式处理器后创建主窗口） |
-| `src/MainFrame.*` | 主窗口布局（类似 Logisim）：左侧栏 = 元件调色板 + 资源树，中间 = 画布 + 属性栏，最右 = 可折叠的 AI 助手面板；四个分栏统一使用 `ThemedSplitter`。底部状态栏四段：① 状态/提示 ② 光标逻辑坐标 ③ 缩放与网格 ④ 仿真摘要（数字用**全角**、提示语不混半角字母 —— 状态栏是原生控件，中文与半角字符混排会被 GDI 的字体链接渲染得发虚发花）；同时持有仿真会话、绑定模拟菜单并按内容变化去抖重建仿真，负责「功能面板」菜单勾选同步 |
+| `src/MainFrame.*` | 主窗口布局（类似 Logisim）：左侧栏 = 元件调色板 + 资源树，中间 = 画布 + 属性栏，最右 = 可折叠的 AI 助手面板；五个分栏统一使用 `ThemedSplitter`（画布区外面还套了一层 ERC 结果面板分栏，默认隐藏）。底部状态栏四段：① 状态/提示 ② 光标逻辑坐标 ③ 缩放与网格 ④ 仿真摘要（数字用**全角**、提示语不混半角字母 —— 状态栏是原生控件，中文与半角字符混排会被 GDI 的字体链接渲染得发虚发花）；同时持有仿真会话、绑定模拟菜单并按内容变化去抖重建仿真，负责「功能面板」菜单勾选同步与「工具 → ERC 校验」的结果分发 |
 | `src/TinyEDA.rc`、`src/TinyEDA.manifest`、`src/assets/TinyEDA.ico` | **Windows 资源脚本**：往 exe 里嵌「comctl32 v6 清单」和「程序图标」。清单让控件用现代主题外观，`wxButton::SetBitmap` 依赖的 `BCM_SETIMAGELIST` 才被支持（否则左侧调色板的图标不显示）；图标是 16/20/24/32/40/48/64/96/128/256 十个尺寸的 `.ico`（由 `src/assets/make_app_icon.py` 从 `app_icon_source.png` 生成），决定 exe 在资源管理器/任务栏上的样子；窗口标题栏与任务栏按钮的图标由 `MainFrame` 用 `SetIcons()` 从同一份资源按尺寸取出（高 DPI 下才不糊）。CMake 里 `enable_language(RC)` + `target_sources` 挂上，只在 `WIN32` 下生效 |
 
 > 约定：项目文件（`.xml`）的读写**只有 `src/DealProjectXML` 一处实现**，其它模块不要再各写一套；
