@@ -31,6 +31,9 @@ MenuBar::MenuBar(){
                                  wxString::FromUTF8("AI 助手面板(&A)\tF12"));
     panels_menu->AppendCheckItem(ID_SHOW_VERILOG_PANEL,
                                  wxString::FromUTF8("Verilog 代码面板(&V)\tF11"));
+    //元件标注：位号/值/引脚编号与名称。关闭后画布回到"只有图形 + 引脚圆点"的旧外观
+    panels_menu->AppendCheckItem(ID_SHOW_ANNOTATIONS,
+                                 wxString::FromUTF8("元件标注（位号/值/引脚名）"));
 
     Append(file_menu, wxString::FromUTF8("文件"));
     Append(edit_menu, wxString::FromUTF8("编辑"));
@@ -38,7 +41,9 @@ MenuBar::MenuBar(){
     Append(panels_menu, wxString::FromUTF8("功能面板"));
 }
 
-void MenuBar::SyncPanelStates(bool agent_visible, bool verilog_visible){
+void MenuBar::SyncPanelStates(bool agent_visible, bool verilog_visible,
+                              bool annotations_visible){
     Check(ID_SHOW_AGENT, agent_visible);
     Check(ID_SHOW_VERILOG_PANEL, verilog_visible);
+    Check(ID_SHOW_ANNOTATIONS, annotations_visible);
 }

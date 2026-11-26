@@ -1,6 +1,8 @@
 #include "../src/Canva/MetaData.hpp"
 #include "../src/metadata/MetaDataJson.hpp"
 
+#include <wx/init.h>
+
 #include <algorithm>
 #include <iostream>
 #include <memory>
@@ -118,8 +120,58 @@ void test_connector_and_ic(){
     }
 }
 
-void test_all_definitions(){
-    std::vector<MetaData*> all = load_all_metadata();
+// 符号外观（元数据 2.1）：尺寸、引脚文字开关、电源网络名
+void test_symbol_appearance(){
+    // 旧元件不写这几个键时保持内建默认：80×80、不显示引脚文字
+    std::unique_ptr<MetaData> resistor(load_metadata("RESISTOR"));
+    check(resistor != nullptr, "RESISTOR exists (appearance)");
+    if(resistor){
+        check(resistor->symbol_width == 0 && resistor->symbol_height == 0,
+              "RESISTOR leaves symbol size unset (renderer defaults to 80x80)");
+        check(!resistor->show_pin_text, "RESISTOR hides pin text (2 pins)");
+        check(resistor->power_net.empty(), "RESISTOR is not a power symbol");
+    }
+
+    // MCU：大符号 + 必须显示引脚文字
+    std::unique_ptr<MetaData> mcu(load_metadata("STM32F103C8T6"));
+    check(mcu != nullptr, "STM32F103C8T6 exists");
+    if(mcu){
+        check(mcu->pins.size() == 48, "STM32F103C8T6 has 48 pins");
+        check(mcu->symbol_width == 200 && mcu->symbol_height == 250,
+              "STM32F103C8T6 symbol size");
+        check(mcu->show_pin_text, "STM32F103C8T6 shows pin text");
+        check(mcu->reference_prefix == "U", "STM32F103C8T6 reference prefix");
+        check(mcu->get_category() == "IC", "STM32F103C8T6 category is IC");
+        check(mcu->footprint == "Package_QFP:LQFP-48_7x7mm_P0.5mm",
+              "STM32F103C8T6 footprint");
+        std::set<std::string> numbers;
+        for(const MetaDataPin& pin : mcu->pins){
+            check(!pin.number.empty(), "STM32 pin number not empty: " + pin.id);
+            numbers.insert(pin.number);
+            // 引脚必须在网格上（10 的倍数），导线才吸得上
+            check(pin.x % 10 == 0 && pin.y % 10 == 0,
+                  "STM32 pin on grid: " + pin.id);
+        }
+        check(numbers.size() == 48, "STM32 pad numbers are 1..48 unique");
+        check(!numbers.empty() && *numbers.begin() == "1", "STM32 has pad 1");
+    }
+
+    // 电源符号：只提供全局网络名，不导出实体元件
+    std::unique_ptr<MetaData> gnd(load_metadata("PWR-GND"));
+    check(gnd != nullptr, "PWR-GND exists");
+    if(gnd){
+        check(gnd->power_net == "GND", "PWR-GND declares power_net GND");
+        check(gnd->get_category() == "Power", "PWR-GND category is Power");
+        check(gnd->pins.size() == 1, "PWR-GND has a single pin");
+        check(gnd->symbol_width == 40 && gnd->symbol_height == 40,
+              "PWR-GND symbol size");
+        check(!gnd->show_pin_text, "PWR-GND hides pin text");
+    }
+    std::unique_ptr<MetaData> vcc(load_metadata("PWR-VCC"));
+    check(vcc != nullptr && vcc->power_net == "VCC", "PWR-VCC declares power_net VCC");
+}
+
+void test_all_definitions(){    std::vector<MetaData*> all = load_all_metadata();
     check(!all.empty(), "metadata registry is not empty");
     int withPins = 0;
     for(MetaData* raw : all){
@@ -139,9 +191,10 @@ void test_all_definitions(){
               !md->definition_version.empty(),
               "library and definition versions present: " + md->get_type());
         const std::string category = md->get_category();
-        // 排除仿真用端子和层级化模块实例，它们不参与 PCB 封装
+        // 排除仿真用端子、层级化模块实例和电源符号，它们不参与 PCB 封装
         if(category != "Ground" && category != "Source" &&
-           category != "Simulation" && category != "Hierarchy"){
+           category != "Simulation" && category != "Hierarchy" &&
+           category != "Power"){
             check(!md->footprint.empty(),
                   "physical definition has a default footprint: " + md->get_type());
             check(!md->footprint_choices.empty() &&
@@ -155,10 +208,14 @@ void test_all_definitions(){
 } // namespace
 
 int main(){
+    // 元数据加载会通过 wxStandardPaths 查找库目录；控制台自检需要先初始化 wx，
+    // 否则 wxStandardPaths::Get() 会断言 "create wxApp before calling this"。
+    wxInitializer initializer;
     test_resistor();
     test_gate();
     test_usable_footprints();
     test_connector_and_ic();
+    test_symbol_appearance();
     test_all_definitions();
     if(failures == 0){
         std::cout << "metadata_selftest: all checks passed\n";

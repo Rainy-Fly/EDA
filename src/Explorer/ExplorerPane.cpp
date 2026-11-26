@@ -49,6 +49,9 @@ const std::map<std::string, CategoryInfo>& category_info(){
         {"Timing",       {"时钟",        15}},
         {"Transformer",  {"变压器",      16}},
         {"Transistor",   {"晶体管",      17}},
+        // 电源符号（GND/VCC/+3V3…）：只提供全局网络名、不导出实体元件，
+        // 见 src/metadata/power.json 与 MetaData::power_net
+        {"Power",        {"电源符号",     18}},
     };
     return m;
 }

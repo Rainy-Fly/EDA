@@ -19,8 +19,9 @@ double clamp01(double value){
     return std::max(0.0, std::min(1.0, value));
 }
 
-// 用当前 graphics context 画一个圆角矩形：先填充，再描边。
-// 半径限制在短边的一半以内，避免绘制 API 收到过大半径时产生尖角。
+// 用当前 graphics context 画一个卡片/按钮形状：先填充，再描边。
+// radius <= 0 时画直角矩形（当前纯白直角主题）；否则画圆角，半径限制在短边的一半以内，
+// 避免绘制 API 收到过大半径时产生尖角。
 void draw_rounded_rect(wxGraphicsContext& gc, const wxRect& rect, int radius,
                        const wxColour& fill, const wxColour& border, double border_width){
     if(rect.width <= 0 || rect.height <= 0) return;
@@ -29,12 +30,18 @@ void draw_rounded_rect(wxGraphicsContext& gc, const wxRect& rect, int radius,
     if(fill.IsOk() && fill.Alpha() > 0){
         gc.SetBrush(wxBrush(fill));
         gc.SetPen(*wxTRANSPARENT_PEN);
-        gc.DrawRoundedRectangle(rect.x, rect.y, rect.width, rect.height, r);
+        if(radius <= 0)
+            gc.DrawRectangle(rect.x, rect.y, rect.width, rect.height);
+        else
+            gc.DrawRoundedRectangle(rect.x, rect.y, rect.width, rect.height, r);
     }
     if(border.IsOk() && border.Alpha() > 0 && border_width > 0){
         gc.SetBrush(*wxTRANSPARENT_BRUSH);
         gc.SetPen(wxPen(border, border_width));
-        gc.DrawRoundedRectangle(rect.x, rect.y, rect.width, rect.height, r);
+        if(radius <= 0)
+            gc.DrawRectangle(rect.x, rect.y, rect.width, rect.height);
+        else
+            gc.DrawRoundedRectangle(rect.x, rect.y, rect.width, rect.height, r);
     }
 }
 
@@ -73,7 +80,7 @@ void DrawSoftShadow(wxGraphicsContext& gc, const wxRect& rect, int radius,
     if(layers <= 0 || maxAlpha <= 0) return;
 
     // 从外到内叠加：外层更大更淡，内层更小更实。
-    // 每一层都是一次带 alpha 的圆角矩形，叠加后形成柔和的边缘。
+    // 每一层都是一次带 alpha 的形状叠加，形成柔和的边缘；半径为 0 时用直角。
     for(int layer = layers - 1; layer >= 0; --layer){
         const int grow = layer;
         const double weight = 1.0 - static_cast<double>(layer) / (layers + 1);
@@ -82,11 +89,15 @@ void DrawSoftShadow(wxGraphicsContext& gc, const wxRect& rect, int radius,
             static_cast<unsigned char>(std::min(255, alpha)));
         const wxRect r(rect.x - grow, rect.y - grow + offsetY,
                        rect.width + grow * 2, rect.height + grow * 2);
-        const double rr = std::min<double>(radius + grow,
-            std::min(r.width, r.height) / 2.0);
         gc.SetBrush(wxBrush(shadow));
         gc.SetPen(*wxTRANSPARENT_PEN);
-        gc.DrawRoundedRectangle(r.x, r.y, r.width, r.height, rr);
+        if(radius <= 0){
+            gc.DrawRectangle(r.x, r.y, r.width, r.height);
+        }else{
+            const double rr = std::min<double>(radius + grow,
+                std::min(r.width, r.height) / 2.0);
+            gc.DrawRoundedRectangle(r.x, r.y, r.width, r.height, rr);
+        }
     }
 }
 

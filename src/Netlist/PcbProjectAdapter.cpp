@@ -107,7 +107,10 @@ PcbProjectSnapshot BuildPcbSnapshotFromProject(const DealProjectXML::ProjectData
         component.simulationOnly = false;
         component.exportable = !component.simulationOnly &&
                                component.category != "Ground" &&
-                               component.category != "Source";
+                               component.category != "Source" &&
+                               component.category != "Power";   //电源符号只提供网络名，不是实体元件
+        // 电源符号的网络名（元数据 power_net）：非空即在网表里合成一条全局电源网络
+        if (metadata) component.powerNet = metadata->power_net;
 
         // 实例覆盖优先；没有覆盖时使用 2.0 元数据中的定义默认值。
         component.reference = !componentData.reference.empty()
@@ -214,6 +217,21 @@ PcbProjectSnapshot BuildPcbSnapshotFromProject(const DealProjectXML::ProjectData
         label.scope = labelData.scope;
         label.position = PcbPoint{labelData.x, labelData.y};
         labelPositions[label.id] = label.position;
+        snapshot.labels.push_back(std::move(label));
+    }
+
+    // 电源符号（GND/VCC/+3V3…）：不导出实体元件，而是在它的引脚坐标合成一条
+    // scope="power" 的网络标签。网表里“同 scope 同名”的标签节点是同一个，
+    // 所以画布上两处互不相连的 GND 会并成一个全局网络——这就是 KiCad 的电源符号语义。
+    // synthetic=true 让网表不再对它们报“标签没有导线引用”。
+    for (const auto& c : snapshot.components) {
+        if (c.powerNet.empty() || c.pins.empty()) continue;
+        PcbSnapshotLabel label;
+        label.id = "pwr:" + c.instanceId;      //唯一，且不会与用户标签 id 撞车
+        label.text = c.powerNet;
+        label.scope = "power";
+        label.position = c.pins.front().position;   //电源符号只有一个引脚
+        label.synthetic = true;
         snapshot.labels.push_back(std::move(label));
     }
 

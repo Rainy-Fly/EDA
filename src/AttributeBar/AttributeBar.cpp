@@ -124,7 +124,8 @@ void AttributeBar::rebuild(){
             add_label_value(grid, wxString::FromUTF8("封装"),
                             wxString::FromUTF8("TestPoint（导出时自动使用）"),
                             UiTheme::TextSecondary);
-        }else if(category == "Ground" || category == "Source"){
+        }else if(category == "Ground" || category == "Source" || category == "Power"){
+            // 电源符号只提供全局网络名，没有封装；导出网表时按 power_net 合成网络标签
             add_label_value(grid, wxString::FromUTF8("封装"),
                             wxString::FromUTF8("（不参与 PCB 导出）"),
                             UiTheme::TextSecondary);
@@ -134,6 +135,15 @@ void AttributeBar::rebuild(){
 
         add_editable_value(grid, wxString::FromUTF8("描述"),
                            "description", wxString::FromUTF8(md->get_description().c_str()));
+
+        // 位号/值属于【实例】而不是元件定义：同一型号的两个电阻位号不同（R1/R2），
+        // 值也可能不同（10k/22k）。写回 CanvasItem::reference / value（XML 已支持读写）。
+        if(!is_wire){
+            add_instance_value(grid, wxString::FromUTF8("位号"), true,
+                               wxString::FromUTF8(current_item->reference.c_str()));
+            add_instance_value(grid, wxString::FromUTF8("值"), false,
+                               wxString::FromUTF8(current_item->value.c_str()));
+        }
 
         // 逻辑门：输入/输出引脚数由符号类型决定（2输入与门、1输入非门…），
         // 是固定属性而非可配置参数，不显示、不可编辑；
@@ -387,6 +397,33 @@ void AttributeBar::add_editable_value(wxSizer* sizer, const wxString& label,
             //改属性也是改项目内容：通知菜单栏标记“未保存”
             if(edited_callback) edited_callback();
         }
+    });
+    sizer->Add(lbl, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    sizer->Add(edit, 1, wxEXPAND);
+}
+
+//可编辑行“标签: [编辑框]”：写回【元件实例】的位号/值（不是元数据）。
+//这两项在项目 XML 里是 <component reference=… value=…>，属于实例覆盖，见 ProjectFile。
+void AttributeBar::add_instance_value(wxSizer* sizer, const wxString& label,
+                                      bool is_reference, const wxString& value){
+    wxWindow* parent = scroller_ ? static_cast<wxWindow*>(scroller_) : this;
+    wxStaticText* lbl = new wxStaticText(parent, wxID_ANY, label);
+    lbl->SetForegroundColour(UiTheme::TextSecondary);
+    wxTextCtrl* edit = new wxTextCtrl(parent, wxID_ANY, value, wxDefaultPosition,
+                                      wxSize(120, -1));
+    edit->SetBackgroundColour(UiTheme::Surface);
+    edit->SetForegroundColour(UiTheme::Text);
+    edit->Bind(wxEVT_TEXT, [this, is_reference](wxCommandEvent& e){
+        if(updating) return;   //重建期SetValue触发的TEXT事件：忽略
+        if(!current_item) return;
+        wxTextCtrl* tc = dynamic_cast<wxTextCtrl*>(e.GetEventObject());
+        if(!tc) return;
+        std::string text = tc->GetValue().ToStdString();
+        std::string& target = is_reference ? current_item->reference : current_item->value;
+        if(target == text) return;   //没变：不标记未保存（避免空敲）
+        target = text;
+        //改位号/值也是改项目内容：通知菜单栏标记"未保存"，同时让画布重画标注
+        if(edited_callback) edited_callback();
     });
     sizer->Add(lbl, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
     sizer->Add(edit, 1, wxEXPAND);

@@ -62,10 +62,10 @@ void ThemedSplitter::DrawSash(wxDC& dc){
     const int center_x = sash_rect.x + sash_rect.width / 2;
     const int center_y = sash_rect.y + sash_rect.height / 2;
 
-    //空闲时只画三个点；悬停/拖动时加一层浅色胶囊。
+    //空闲时只画三个小方块；悬停/拖动时加一层直角抓手。
     if(active){
         const int pill_long = std::max(24, FromDIP(32));
-        //胶囊不能比 sash 还宽，否则会被两侧子窗口裁掉
+        //抓手不能比 sash 还宽，否则会被两侧子窗口裁掉
         const int pill_short = std::max(4, std::min(sash_size, FromDIP(9)));
         const wxRect pill = vertical
             ? wxRect(center_x - pill_short / 2, center_y - pill_long / 2,
@@ -74,22 +74,20 @@ void ThemedSplitter::DrawSash(wxDC& dc){
                      pill_long, pill_short);
         const wxColour pill_fill = dragging ? UiTheme::Brand200 : UiTheme::Brand100;
         const wxColour pill_border = dragging ? UiTheme::Brand700 : UiTheme::Brand200;
-        const double pill_radius = std::min(pill.width, pill.height) / 2.0;
 
         bool drawn = false;
         if(wxGraphicsContext* gc = wxGraphicsContext::CreateFromUnknownDC(dc)){
             gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
             gc->SetBrush(wxBrush(pill_fill));
             gc->SetPen(wxPen(pill_border, 1));
-            gc->DrawRoundedRectangle(pill.x, pill.y, pill.width, pill.height,
-                                     pill_radius);
+            gc->DrawRectangle(pill.x, pill.y, pill.width, pill.height);
             delete gc;
             drawn = true;
         }
         if(!drawn){
             dc.SetPen(wxPen(pill_border, 1));
             dc.SetBrush(wxBrush(pill_fill));
-            dc.DrawRoundedRectangle(pill, pill_radius);
+            dc.DrawRectangle(pill);
         }
     }
 
@@ -98,6 +96,7 @@ void ThemedSplitter::DrawSash(wxDC& dc){
     for(int i = -1; i <= 1; ++i){
         const int cx = vertical ? center_x : center_x + i * dot_gap;
         const int cy = vertical ? center_y + i * dot_gap : center_y;
-        dc.DrawCircle(cx, cy, dot_size);
+        // 直角主题：三个圆点改成三个小方块，尺寸保持与圆点直径一致。
+        dc.DrawRectangle(cx - dot_size, cy - dot_size, dot_size * 2, dot_size * 2);
     }
 }

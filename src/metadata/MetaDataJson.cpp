@@ -39,6 +39,14 @@ struct Definition{
     std::map<std::string, MetaDataParameter> parameter_defs;
     std::map<std::string, std::string> legacy_pin_numbers;
     std::vector<MetaDataFootprint> footprint_choices;
+
+    //---- 符号外观（见 MetaData.hpp 同名成员）----
+    // 尺寸 0 = 未设置（按内建规则 80/80，端子 40/40）；
+    // show_pin_text 用 int 三态：-1 未设置（按引脚数推导）、0 关、1 开。
+    int symbol_width = 0;
+    int symbol_height = 0;
+    int show_pin_text = -1;
+    std::string power_net;
 };
 
 std::string scalar_to_string(const Json::Value& v){
@@ -298,6 +306,11 @@ void load_json_file(const wxString& path,
         d.footprint = c.get("footprint", "").asString();
         d.value = c.get("value", "").asString();
         d.value_parameter = c.get("value_parameter", "").asString();
+        // 符号外观：0 表示未设置，交给渲染层按内建规则取默认值
+        if(c.isMember("symbol_width"))  d.symbol_width  = std::max(0, c["symbol_width"].asInt());
+        if(c.isMember("symbol_height")) d.symbol_height = std::max(0, c["symbol_height"].asInt());
+        if(c.isMember("show_pin_text")) d.show_pin_text = c["show_pin_text"].asBool() ? 1 : 0;
+        d.power_net = c.get("power_net", "").asString();
         parse_pins(c["pins"], d);
         parse_parameter_block(c["parameters"], d);
         // 兼容旧元数据的嵌套 params 块（此前被解析器忽略）
@@ -316,7 +329,8 @@ void load_json_file(const wxString& path,
             "name", "name_en", "type", "category", "description", "id",
             "library", "library_id", "library_version", "definition_version",
             "reference_prefix", "footprint", "value", "value_parameter",
-            "pins", "parameters", "params", "pin_numbers", "schema_version"
+            "pins", "parameters", "params", "pin_numbers", "schema_version",
+            "symbol_width", "symbol_height", "show_pin_text", "power_net"
         };
         for(const std::string& k : c.getMemberNames()){
             if(structured.find(k) != structured.end()) continue;
@@ -360,6 +374,8 @@ void load_json_file(const wxString& path,
 
         // 空名字的定义忽略
         if(d.name.empty()) continue;
+        // 引脚名默认只在引脚够多、画得下的元件上显示：小符号保持旧外观（只有引脚圆点）
+        if(d.show_pin_text < 0) d.show_pin_text = d.pins.size() >= 8 ? 1 : 0;
         if(!d.name_en.empty())   index[d.name_en] = d;
         if(!d.type.empty())      index[d.type]    = d;
         index[d.name] = d;
@@ -398,6 +414,11 @@ void copy_definition(const Definition& d, MetaData* m){
     m->pins = d.pins;
     m->parameter_defs = d.parameter_defs;
     m->legacy_pin_numbers = d.legacy_pin_numbers;
+    // 符号外观：-1 已在上游推导成 0/1，这里不再保留三态
+    m->symbol_width = d.symbol_width;
+    m->symbol_height = d.symbol_height;
+    m->show_pin_text = d.show_pin_text > 0;
+    m->power_net = d.power_net;
 }
 
 MetaData* build_metadata(const Definition& d){

@@ -39,6 +39,8 @@ struct PcbSnapshotComponent {
     // 电源/地等非物理符号：参与连通性，但不导出为 PCB 元件。
     bool exportable = true;
     std::vector<PcbSnapshotPin> pins;
+    // 非空 ⇒ 电源符号（GND/VCC/+3V3…）：不导出实体元件，其引脚直接并入同名全局电源网络
+    std::string powerNet;
 };
 
 // 导线端点：kind 为空表示旧版仅几何；2.0 项目给出显式引用。
@@ -69,11 +71,13 @@ struct PcbSnapshotJunction {
 };
 
 // 网络标签：同 scope 下同名标签属于同一网络，用于给网络命名。
+// synthetic = true 表示由电源符号自动合成（不是用户画的标签），不参与“孤立标签”告警。
 struct PcbSnapshotLabel {
     std::string id;
     std::string text;
     std::string scope = "local";
     PcbPoint position;
+    bool synthetic = false;
 };
 
 // 构建 PCB 网表的只读输入快照。

@@ -16,7 +16,7 @@ AgentArea::AgentArea(wxWindow* parent, Canvas* canvas)
       tab_setting_(nullptr){
     wxBoxSizer* body = Content();
 
-    //分段页签：用扁平 ThemedButton 代替原生 notebook 标签，和整体圆角/动效一致
+    //分段页签：用扁平 ThemedButton 代替原生 notebook 标签，和整体直角/动效一致
     wxBoxSizer* tabs = new wxBoxSizer(wxHORIZONTAL);
     tab_chat_ = new ThemedButton(this, wxID_ANY, wxString::FromUTF8("对话"), false);
     tab_chat_->SetFlat(true);

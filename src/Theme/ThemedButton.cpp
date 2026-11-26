@@ -181,7 +181,8 @@ void ThemedButton::OnPaint(wxPaintEvent&){
 
     const bool enabled = IsEnabled();
     const int inset = FromDIP(2);
-    const int shadow_room = FromDIP(3);
+    // 只有开启阴影时才给下方预留扩散空间，否则矩形会整体偏上。
+    const int shadow_room = shadow_ ? FromDIP(3) : 0;
     wxRect body(inset, inset, size.x - inset * 2, size.y - inset * 2 - shadow_room);
     if(body.height < FromDIP(10)){
         body = wxRect(inset, inset, size.x - inset * 2, size.y - inset * 2);
@@ -229,7 +230,7 @@ void ThemedButton::OnPaint(wxPaintEvent&){
         ink = UiTheme::TextDisabled;
     }
 
-    //---- 阴影：扁平按钮只在悬停/选中时出现；普通按钮常驻一层淡阴影 ----
+    //---- 阴影：扁平主题默认关闭；开启时普通按钮常驻一层淡阴影 ----
     int shadow_alpha = 0;
     if(enabled && shadow_){
         const double level = std::max({hover_mix_, press_mix_, select_mix_});
@@ -238,7 +239,7 @@ void ThemedButton::OnPaint(wxPaintEvent&){
             : static_cast<int>(std::lround(12.0 + level * 8.0));
     }
 
-    //---- 形状：GDI+ 抗锯齿；创建失败则回退原 GDI 圆角 ----
+    //---- 形状：GDI+ 抗锯齿；创建失败则回退原 GDI。半径 0 = 直角 ----
     bool shapes_drawn = false;
     if(wxGraphicsContext* gc = wxGraphicsContext::CreateFromUnknownDC(dc)){
         gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
@@ -247,15 +248,22 @@ void ThemedButton::OnPaint(wxPaintEvent&){
                                     3, std::max(1, shadow_alpha));
         }
 
+        const bool square = radius <= 0;
         const double border_width = FromDIP(1);
         gc->SetBrush(wxBrush(fill));
         gc->SetPen(*wxTRANSPARENT_PEN);
-        gc->DrawRoundedRectangle(body.x, body.y, body.width, body.height, radius);
+        if(square)
+            gc->DrawRectangle(body.x, body.y, body.width, body.height);
+        else
+            gc->DrawRoundedRectangle(body.x, body.y, body.width, body.height, radius);
         if(border.Alpha() > 0 && border != fill){
             gc->SetBrush(*wxTRANSPARENT_BRUSH);
             gc->SetPen(wxPen(border,
                              std::max(1, static_cast<int>(std::lround(border_width)))));
-            gc->DrawRoundedRectangle(body.x, body.y, body.width, body.height, radius);
+            if(square)
+                gc->DrawRectangle(body.x, body.y, body.width, body.height);
+            else
+                gc->DrawRoundedRectangle(body.x, body.y, body.width, body.height, radius);
         }
         delete gc;
         shapes_drawn = true;
@@ -263,7 +271,10 @@ void ThemedButton::OnPaint(wxPaintEvent&){
     if(!shapes_drawn){
         dc.SetPen(wxPen(border, FromDIP(1)));
         dc.SetBrush(wxBrush(fill));
-        dc.DrawRoundedRectangle(body.x, body.y, body.width, body.height, radius);
+        if(radius <= 0)
+            dc.DrawRectangle(body);
+        else
+            dc.DrawRoundedRectangle(body.x, body.y, body.width, body.height, radius);
     }
 
     //焦点环用纯色 GDI 画，保证在 MSW 的 GDI 下也清晰可见。
@@ -271,8 +282,11 @@ void ThemedButton::OnPaint(wxPaintEvent&){
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
         dc.SetPen(wxPen(UiTheme::Brand500, FromDIP(2)));
         const wxRect ring = body.Deflate(FromDIP(2));
-        dc.DrawRoundedRectangle(ring.x, ring.y, ring.width, ring.height,
-                                std::max(0, radius - FromDIP(1)));
+        if(radius <= 0)
+            dc.DrawRectangle(ring);
+        else
+            dc.DrawRoundedRectangle(ring.x, ring.y, ring.width, ring.height,
+                                    std::max(0, radius - FromDIP(1)));
     }
 
     //---- 内容：图标 + 文字，仍由 GDI 绘制 ----

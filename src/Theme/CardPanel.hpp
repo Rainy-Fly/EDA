@@ -7,7 +7,7 @@ class wxBoxSizer;
 class wxStaticText;
 class ThemedButton;
 
-// 统一卡片容器：页面底色上内缩一张圆角卡片，带 1px 抗锯齿描边和轻微阴影。
+// 统一卡片容器：纯白页面底色上内缩一张直角卡片，带 1px 抗锯齿中性灰描边，无阴影。
 // 子面板（ToolBar/ExplorerPane/AttributeBar/AgentArea/VerilogPanel）改用它之后，
 // 边界、留白和标题就能保持一致。
 class CardPanel : public wxPanel{

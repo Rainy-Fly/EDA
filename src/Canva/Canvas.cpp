@@ -4,6 +4,9 @@
 #include"../Theme/Theme.hpp"
 #include<cmath>
 #include<algorithm>
+#include<cctype>
+#include<cstdlib>
+#include<wx/textdlg.h>   //wxTextEntryDialog：网络标签放置后立刻改名
 //wxAutoBufferedPaintDC：双缓冲。元件改成画布自绘后，拖动/跟随鼠标时整块画布每帧重画，
 //不缓冲的话MSW上网格+元件会明显闪烁（与构造函数里的 SetBackgroundStyle(wxBG_STYLE_PAINT) 配套）
 #include<wx/dcbuffer.h>
@@ -94,9 +97,12 @@ Canvas::Canvas(wxWindow* parent, wxWindowID id)
     Bind(wxEVT_LEFT_DOWN,    &Canvas::on_left_down, this);
     Bind(wxEVT_LEFT_UP,      &Canvas::on_left_up, this);
     Bind(wxEVT_RIGHT_DOWN,   &Canvas::on_right_down, this);
-    //双击：门类放置时吞掉避免一次双击触发两次放置；导线模式下双击=完成绘制
-    Bind(wxEVT_LEFT_DCLICK,  [this](wxMouseEvent&){
-        if(wire_placing) finish_wire();
+    //双击：门类放置时吞掉避免一次双击触发两次放置；导线模式下双击=完成绘制；
+    //网络标签上双击=改名
+    Bind(wxEVT_LEFT_DCLICK,  [this](wxMouseEvent& e){
+        if(wire_placing){ finish_wire(); return; }
+        const int labelIndex = label_at(mouse_position(e));
+        if(labelIndex >= 0) rename_label(labelIndex);
     });
     //Esc：取消/完成正在绘制的导线、退出编辑工具；Del：删除跟随/选中的元件
     Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e){
@@ -110,6 +116,7 @@ Canvas::Canvas(wxWindow* parent, wxWindowID id)
             }else if(select_follow_item || edit_tool != EditTool::NONE){
                 //退出编辑工具，或结束「单击跟随」（元件留在当前位置）
                 edit_tool = EditTool::NONE;
+                selected_label = -1;
                 stop_select_follow();
                 if(toolbar) toolbar->clear_selection();
                 Refresh(false);
@@ -117,6 +124,8 @@ Canvas::Canvas(wxWindow* parent, wxWindowID id)
             }
             if(handled){ update_status(); return; }
         }else if(code == WXK_DELETE){
+            //标签不是元件：先按"当前选中标签"删，再退回到元件删除
+            if(selected_label >= 0){ remove_label(selected_label); return; }
             if(select_follow_item){ delete_item(select_follow_item); return; }
             if(current_item){ delete_item(current_item); return; }
         }
@@ -222,6 +231,8 @@ void Canvas::update_status(){
         text = wxString::FromUTF8("删除工具：单击元件即删除");
     }else if(edit_tool == EditTool::CLONE){
         text = wxString::FromUTF8("克隆工具：单击元件复制一个跟随鼠标的副本，再单击放下");
+    }else if(edit_tool == EditTool::LABEL){
+        text = wxString::FromUTF8("网络标签：单击放置并命名（靠近引脚或导线端点会自动吸附），双击改名，选中后按删除键删除");
     }else{
         text = wxString::FromUTF8("就绪：从左侧挑元件或工具；中键拖动画布、滚轮缩放");
         //仿真开启时提示"怎么改输入"。数字用全角：状态栏是原生控件，
@@ -458,6 +469,12 @@ void Canvas::on_left_down(wxMouseEvent& event){
     const wxPoint pos = mouse_position(event);
     //注意：工具栏（元件调色板）已搬到左侧栏，画布上不再需要"点在工具栏区域就不放置"的判断
 
+    //网络标签工具：单击就地放置（内部会弹改名框）
+    if(edit_tool == EditTool::LABEL){
+        place_label(event);
+        return;
+    }
+
     if(select_follow_item){
         stop_select_follow();   //内部会：若move_dirty则notify_changed，清空指针
         Refresh(false);
@@ -475,6 +492,9 @@ void Canvas::on_left_down(wxMouseEvent& event){
     }
     //编辑工具：命中元件则执行对应动作，空白处只清除选中（工具保持激活）
     if(edit_tool == EditTool::ERASE){
+        //标签不是 CanvasItem，删除工具要先单独判一次
+        const int labelIndex = label_at(pos);
+        if(labelIndex >= 0){ remove_label(labelIndex); return; }
         if(CanvasItem* hit = item_at(pos)) delete_item(hit);
         else set_current_item(nullptr);
         return;
@@ -490,6 +510,15 @@ void Canvas::on_left_down(wxMouseEvent& event){
         return;
     }
     if(edit_tool == EditTool::SELECT){
+        //标签先判：它没有位图，item_at 找不到它
+        const int labelIndex = label_at(pos);
+        if(labelIndex >= 0){
+            selected_label = labelIndex;
+            set_current_item(nullptr);
+            Refresh(false);
+            return;
+        }
+        selected_label = -1;
         if(CanvasItem* hit = item_at(pos)) start_select_follow(hit);
         else{ stop_select_follow(); set_current_item(nullptr); }
         return;
@@ -742,7 +771,9 @@ void Canvas::select_action(ToolAction action){
         case ToolAction::ACTIVATE: edit_tool = EditTool::ACTIVATE; break;
         case ToolAction::ERASE:    edit_tool = EditTool::ERASE;    break;
         case ToolAction::CLONE:    edit_tool = EditTool::CLONE;    break;
+        case ToolAction::LABEL:    edit_tool = EditTool::LABEL;    break;
     }
+    selected_label = -1;
     Refresh(false);   //虚影是画布自绘的：clear_ghost后必须显式重画，否则残影留在屏幕上
     update_status();
 }
@@ -840,6 +871,7 @@ void Canvas::clear_all_items(){
     canvasItemCollection->clear();
     junctions.clear();
     labels.clear();
+    selected_label = -1;   //标签下标已失效：清空选中，避免 Del 删到别的标签
     no_connects.clear();
     libraries.clear();
     set_current_item(nullptr);
@@ -1018,6 +1050,8 @@ void Canvas::place_at_mouse(const wxMouseEvent& event){
     }
     item->update_bitmap(scale);   //按当前scale渲染好位图（画布自绘）
     canvasItemCollection->insert(item);
+    //新元件自动编位号（U1/R1…）：必须在插进集合之后，否则扫不到已有的同前缀元件
+    assign_reference(item);
     cancel_tool();  //结束放置：之后再点击该元件可移动它
     edit_tool = EditTool::NONE;   //克隆放置完成：退出克隆模式（对门类放置无影响，本来就为NONE）
     set_current_item(item);  //刚放置的元件成为当前选中（通知属性栏）
@@ -1065,14 +1099,290 @@ bool Canvas::wire_hit(Linking* wire, const wxPoint& pos){
 //绘制所有元件的引脚：小圆点，位置=锚点coords+引脚偏移（均为网格的倍数⇒在网格上）
 //仿真开启时按引脚所在网络的电平着色（1=亮绿、0=深绿、X=蓝），直观看出每个脚的电平。
 //放在元件之后绘制：门的引脚位于符号边缘，先画会被 SVG 本体盖住半颗。
+//按当前缩放取字体：像素高度变化时重建一次，之后走缓存。
+//从父窗口字体复制，所以中文界面字体与 GB2312 编码能延续下来（中文引脚名不乱码）
+wxFont Canvas::scaled_font(int pixel_size){
+    auto it = font_cache.find(pixel_size);
+    if(it != font_cache.end()) return it->second;
+    wxFont f = GetFont();
+    if(!f.IsOk()) f = *wxNORMAL_FONT;
+    f.SetPixelSize(wxSize(0, pixel_size));   //wx3.2 返回 void：失败时退回点字号
+    if(f.GetPixelSize().y <= 0) f.SetPointSize(std::max(6, pixel_size));
+    font_cache.emplace(pixel_size, f);
+    return f;
+}
+
+//绘制所有元件的引脚：KiCad 风格的小圆点 + 向内引线 + 编号/名称。
+//   - 引脚定义在符号框外时（元数据里 x=±50、而框只有 80 宽）：先画一段向内的引线到框边，
+//     这样引脚不会"飘"在图标外面一格；
+//   - 引脚正好贴框边（逻辑门的 ±40）：不画引线，保持原有外观、不侵入符号内部；
+//   - 编号在框外、名称在框内（只有 show_pin_text 的元件才画文字，见 MetaData::show_pin_text）。
+//文字位置随缩放变化：用窗口像素计算，所以放大缩小后间距保持一致。
 void Canvas::draw_pins(wxDC& dc){
-    dc.SetPen(*wxTRANSPARENT_PEN);
+    const wxPen leader_pen(wxColour(70, 70, 70), 1);
     for(CanvasItem* item : *canvasItemCollection){
         if(dynamic_cast<Linking*>(item)) continue;   //导线无引脚
+
+        //符号框的半宽/半高（逻辑坐标）：位图按"逻辑尺寸 × scale"渲染，除回去就得到逻辑尺寸
+        const wxBitmap& bmp = item->bitmap();
+        const float half_w = bmp.IsOk() ? (float)bmp.GetWidth()  / (2.0f * scale) : 40.0f;
+        const float half_h = bmp.IsOk() ? (float)bmp.GetHeight() / (2.0f * scale) : 40.0f;
+
+        const bool with_text = show_annotations && item->metadata && item->metadata->show_pin_text;
+        if(with_text){
+            const int px = std::clamp((int)std::lround(9.0f * scale), 7, 18);
+            dc.SetFont(scaled_font(px));
+            dc.SetTextForeground(wxColour(70, 70, 70));
+        }
+        dc.SetPen(*wxTRANSPARENT_PEN);
+
         for(const Pin& pin : item_pins(*item)){
+            const wxPoint pin_coords(item->coords_x + pin.offset.x,
+                                     item->coords_y + pin.offset.y);
+            const wxPoint pin_px = coords_to_pos_px(pin_coords);
+
+            //主导轴决定方向：横排引脚走水平、纵排引脚走竖直（±1 = 引脚在中心哪一侧）
+            const bool horizontal = std::abs(pin.offset.x) >= std::abs(pin.offset.y);
+            const int sign = horizontal ? (pin.offset.x >= 0 ? 1 : -1)
+                                        : (pin.offset.y >= 0 ? 1 : -1);
+            const wxPoint edge_coords = horizontal
+                ? wxPoint((int)std::lround(item->coords_x + sign * half_w), pin_coords.y)
+                : wxPoint(pin_coords.x, (int)std::lround(item->coords_y + sign * half_h));
+
+            //引脚在框外才画引线（框边上的引脚本来就连着符号）
+            const bool outside = horizontal ? (std::abs(pin.offset.x) > half_w + 0.5f)
+                                            : (std::abs(pin.offset.y) > half_h + 0.5f);
+            if(outside){
+                dc.SetPen(leader_pen);
+                dc.DrawLine(pin_px, coords_to_pos_px(edge_coords));
+                dc.SetPen(*wxTRANSPARENT_PEN);
+            }
+
+            //引脚圆点（仿真开启时按网络电平着色，否则默认深灰）
             dc.SetBrush(wxBrush(pin_colour(item, pin.id)));
-            dc.DrawCircle(coords_to_pos_px(wxPoint(item->coords_x + pin.offset.x,
-                                                    item->coords_y + pin.offset.y)), 3);
+            dc.DrawCircle(pin_px, 3);
+
+            if(!with_text) continue;
+            const wxPoint edge_px = coords_to_pos_px(edge_coords);
+
+            //---- 编号：框外，沿引线垂直方向让开一点 ----
+            const wxString number = wxString::FromUTF8(pin.number.c_str());
+            if(!number.empty()){
+                const wxSize ext = dc.GetTextExtent(number);
+                const wxPoint mid((pin_px.x + edge_px.x) / 2, (pin_px.y + edge_px.y) / 2);
+                if(horizontal)
+                    dc.DrawText(number, mid.x - ext.x / 2, mid.y - ext.y - 3);
+                else
+                    dc.DrawText(number, mid.x - ext.x - 4, mid.y - ext.y / 2);
+            }
+
+            //---- 名称：框内，从框边往里让 5px ----
+            const wxString name = wxString::FromUTF8(pin.name.c_str());
+            if(name.empty()) continue;
+            const wxSize ext = dc.GetTextExtent(name);
+            dc.SetTextForeground(wxColour(25, 25, 25));
+            if(horizontal){
+                const int anchor_x = edge_px.x - sign * 5;   //往框内挪
+                const int x = (sign < 0) ? anchor_x : (anchor_x - ext.x);  //左侧引脚文字靠右对齐
+                dc.DrawText(name, x, pin_px.y - ext.y / 2);
+            }else{
+                const int anchor_y = edge_px.y - sign * 5;
+                const int y = (sign < 0) ? (anchor_y - ext.y) : anchor_y;
+                dc.DrawText(name, pin_px.x - ext.x / 2, y);
+            }
+            dc.SetTextForeground(wxColour(70, 70, 70));
+        }
+    }
+}
+
+//元件标注：位号在符号上方、值在下方（两者为空就不画）。
+//与引脚文字一样受 show_annotations 控制；旧项目没有 reference/value，画面上什么都不加。
+void Canvas::draw_annotations(wxDC& dc){
+    if(!show_annotations) return;
+    const int px = std::clamp((int)std::lround(10.0f * scale), 8, 20);
+    bool font_set = false;
+    for(CanvasItem* item : *canvasItemCollection){
+        if(dynamic_cast<Linking*>(item)) continue;
+        if(item->ghost_mode) continue;
+        const wxString ref = wxString::FromUTF8(item->reference.c_str());
+        const wxString val = wxString::FromUTF8(item->value.c_str());
+        if(ref.empty() && val.empty()) continue;
+        const wxRect r = item->display_rect(scale, offset_coords);
+        if(r.width <= 0 || r.height <= 0) continue;
+
+        if(!font_set){ dc.SetFont(scaled_font(px)); font_set = true; }
+        if(!ref.empty()){
+            const wxSize ext = dc.GetTextExtent(ref);
+            dc.SetTextForeground(wxColour(25, 25, 25));
+            dc.DrawText(ref, r.x + (r.width - ext.x) / 2, r.y - ext.y - 2);
+        }
+        if(!val.empty()){
+            const wxSize ext = dc.GetTextExtent(val);
+            dc.SetTextForeground(wxColour(90, 90, 90));
+            dc.DrawText(val, r.x + (r.width - ext.x) / 2, r.y + r.height + 1);
+        }
+    }
+}
+
+//是否显示标注：切换后重画一次（字体/文字都不缓存成位图，直接按需绘制）
+void Canvas::set_show_annotations(bool show){
+    if(show_annotations == show) return;
+    show_annotations = show;
+    Refresh(false);
+}
+
+//自动编位号：定义里有 reference_prefix（如 "U"/"R"）时，新元件取 prefix + 最小可用序号。
+//两种情况会重新编号：位号为空；位号已被别的元件占用（克隆出来的副本不能沿用原件的位号）。
+void Canvas::assign_reference(CanvasItem* item){
+    if(!item || !item->metadata) return;
+    const std::string prefix = item->metadata->reference_prefix;
+    if(prefix.empty()) return;
+
+    auto seq_of = [&](const std::string& ref)->int{
+        if(ref.size() <= prefix.size()) return 0;
+        if(ref.compare(0, prefix.size(), prefix) != 0) return 0;
+        const std::string tail = ref.substr(prefix.size());
+        for(char c : tail) if(!std::isdigit((unsigned char)c)) return 0;
+        return std::atoi(tail.c_str());
+    };
+
+    bool in_use = false;
+    int max_seq = 0;
+    for(CanvasItem* other : *canvasItemCollection){
+        if(other == item) continue;
+        if(!item->reference.empty() && other->reference == item->reference) in_use = true;
+        max_seq = std::max(max_seq, seq_of(other->reference));
+    }
+    if(!item->reference.empty() && !in_use) return;   //已编号且不撞号：保持
+
+    item->reference = prefix + std::to_string(max_seq + 1);
+}
+
+//================ 网络标签（Label 工具） ================
+//标签不是 CanvasItem（没有位图），所以放置/命中/删除都在这里单独处理。
+//它只吸附"引脚/导线端点"：导线中段本来就不建立电气连接，贴在中段等于没连。
+
+//标签文字与锚点的排版（绘制与命中检测共用同一套几何，保证所见即所点）：
+//   ·锚点方块 8×8
+//   ·引线从锚点向右上 8px
+//   ·文字挂在引线末端左对齐
+static wxRect label_text_rect(const wxPoint& anchor, const wxSize& extent){
+    return wxRect(anchor.x + 9, anchor.y - 6 - extent.y, extent.x, extent.y);
+}
+static wxRect label_dot_rect(const wxPoint& anchor){
+    return wxRect(anchor.x - 4, anchor.y - 4, 8, 8);
+}
+
+//按当前缩放算标签字号（与 draw_pins 的引脚文字一致）
+static int label_font_px(float scale){
+    return std::clamp((int)std::lround(10.0f * scale), 7, 18);
+}
+
+void Canvas::place_label(const wxMouseEvent& event){
+    const wxPoint pos = mouse_position(event);
+    wxPoint coords = snap_coords(pos_to_coords(to_canvas_pos(pos)));
+    wxPoint pin;
+    if(snap_to_pin(pos, pin)) coords = pin;   //靠近引脚时吸到引脚（引脚在网格上）
+
+    //找一个没被占用的编号：L1、L2…
+    int max_seq = 0;
+    for(const CanvasLabel& label : labels){
+        if(label.id.size() > 1 && label.id[0] == 'L'){
+            try{ max_seq = std::max(max_seq, std::stoi(label.id.substr(1))); }catch(...){}
+        }
+    }
+    CanvasLabel label;
+    label.id = "L" + std::to_string(max_seq + 1);
+    label.text = "NET" + std::to_string(max_seq + 1);
+    label.scope = "local";
+    label.position = coords;
+    labels.push_back(label);
+
+    const int index = (int)labels.size() - 1;
+    const wxString suggestion = wxString::FromUTF8(labels[index].text.c_str());
+    wxTextEntryDialog dialog(this,
+        wxString::FromUTF8("同名标签在导出网表时属于同一个网络；标签要放在引脚或导线端点上"),
+        wxString::FromUTF8("命名网络标签"), suggestion);
+    wxString name;
+    if(dialog.ShowModal() == wxID_OK) name = dialog.GetValue().Trim();
+
+    if(name.empty()){
+        //取消/空名字：连占位标签一起撤掉，不在画布上留 NET7 这种垃圾
+        labels.pop_back();
+        Refresh(false);
+        update_status();
+        return;
+    }
+    labels[index].text = name.ToStdString();
+    notify_changed();   //记撤销点 + 标记未保存
+    Refresh(false);
+    update_status();
+}
+
+int Canvas::label_at(const wxPoint& pos) const{
+    wxScreenDC dc;
+    dc.SetFont(const_cast<Canvas*>(this)->scaled_font(label_font_px(scale)));
+    for(size_t i = 0; i < labels.size(); ++i){
+        const wxPoint anchor = const_cast<Canvas*>(this)->coords_to_pos_px(labels[i].position);
+        const wxString text = wxString::FromUTF8(labels[i].text.c_str());
+        const wxSize extent = dc.GetTextExtent(text.IsEmpty() ? wxString(wxT(" ")) : text);
+        if(label_text_rect(anchor, extent).Contains(pos)) return (int)i;
+        if(label_dot_rect(anchor).Contains(pos)) return (int)i;
+    }
+    return -1;
+}
+
+void Canvas::rename_label(int index){
+    if(index < 0 || index >= (int)labels.size()) return;
+    wxTextEntryDialog dialog(this, wxString::FromUTF8("网络名"),
+                             wxString::FromUTF8("重命名网络标签"),
+                             wxString::FromUTF8(labels[index].text.c_str()));
+    if(dialog.ShowModal() != wxID_OK) return;
+    const wxString name = dialog.GetValue().Trim();
+    if(name.empty()) return;                     //空名字：保持原样（标签不能没有名字）
+    if(name.ToStdString() == labels[index].text) return;
+    labels[index].text = name.ToStdString();
+    notify_changed();                            //记撤销点 + 标记未保存
+    Refresh(false);
+}
+
+void Canvas::remove_label(int index){
+    if(index < 0 || index >= (int)labels.size()) return;
+    labels.erase(labels.begin() + index);
+    selected_label = -1;
+    notify_changed();
+    Refresh(false);
+    update_status();
+}
+
+//绘制网络标签：锚点方块 + 引线 + 文本；power 域用蓝色区分（全局电源网络）
+void Canvas::draw_labels(wxDC& dc){
+    if(labels.empty()) return;
+    dc.SetFont(scaled_font(label_font_px(scale)));
+    for(size_t i = 0; i < labels.size(); ++i){
+        const CanvasLabel& label = labels[i];
+        const wxPoint anchor = coords_to_pos_px(label.position);
+        const wxString text = wxString::FromUTF8(label.text.c_str());
+        const wxSize extent = dc.GetTextExtent(text);
+
+        const bool power = (label.scope == "power");
+        const wxColour ink = power ? wxColour(0, 90, 190) : wxColour(40, 40, 40);
+
+        //引线 + 锚点方块（形状与导线端点区分开）
+        dc.SetPen(wxPen(ink, 1));
+        dc.DrawLine(anchor.x, anchor.y, anchor.x + 8, anchor.y - 6);
+        dc.SetBrush(wxBrush(ink));
+        dc.DrawRectangle(label_dot_rect(anchor));
+
+        dc.SetTextForeground(ink);
+        dc.DrawText(text, label_text_rect(anchor, extent).GetPosition());
+
+        if((int)i == selected_label){
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            dc.SetPen(wxPen(UiTheme::BorderStrong, 1));
+            const wxRect textRect = label_text_rect(anchor, extent);
+            dc.DrawRectangle(wxRect(anchor.x - 6, textRect.y - 2,
+                                    textRect.width + 18, textRect.height + 6));
         }
     }
 }
@@ -1528,7 +1838,8 @@ void Canvas::draw_item_state(wxDC& dc, const CanvasItem* item, const wxRect& rec
 
     dc.SetPen(*wxTRANSPARENT_PEN);
     dc.SetBrush(wxBrush(background));
-    dc.DrawRoundedRectangle(x, y, boxW, boxH, 4);
+    //直角主题：电平徽标也用方角（不再用 4px 圆角）
+    dc.DrawRectangle(x, y, boxW, boxH);
     dc.SetTextForeground(*wxWHITE);
     dc.DrawText(text, x + (boxW - extent.GetWidth()) / 2,
                 y + (boxH - extent.GetHeight()) / 2);
@@ -1603,9 +1914,12 @@ void Canvas::onPaint(wxPaintEvent& event){
     //元件与虚影：画布自绘（不再有子窗口）。缩放后先按当前scale刷新位图缓存
     reput_items();
     draw_items(dc);
+    //位号/值画在符号上下方，不压在符号本体上；先画它，引脚文字再盖在上面
+    draw_annotations(dc);
     //引脚在元件之上：门/端子的引脚点正好在符号边缘，后画才不会被本体盖住
     draw_pins(dc);
     draw_state_overlay(dc);   //第二遍：端子数值/状态徽标/灯亮光晕（不会被位图盖住）
+    draw_labels(dc);          //网络标签：画在最上面（贴在线端/引脚旁边，不能被元件挡住）
     draw_ghost(dc);
 
     //画布与 Page 背景之间的 1px 分界：不改变坐标映射，只描最外圈

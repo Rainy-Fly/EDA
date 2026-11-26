@@ -50,7 +50,7 @@ cmake --build build --config Debug --target TinyEDA
 | 命令 | 作用 |
 |---|---|
 | `cmake -S . -B build` | **配置**：生成/刷新构建系统（VS 生成器下是 sln/vcxproj，Ninja 下是 build.ninja）。它会把 `src` 下当时存在的 `.cpp` 收集成源文件清单 |
-| `cmake --build build --config Debug --target TinyEDA` | **编译**：`--config Debug` 只在多配置生成器下需要；`--target TinyEDA` 只编主程序，避开 jsoncpp 自带测试工程那个必然失败的步骤（否则整条命令返回 exit code 1，看着像编译失败；单配置生成器同样可以加这个 `--target`） |
+| `cmake --build build --config Debug --target TinyEDA` | **编译**：`--config Debug` 只在多配置生成器下需要；`--target TinyEDA` 只编主程序（jsoncpp 自带测试已在 CMakeLists 里关闭——它们需要 `libjsoncpp.dll` 且不是本项目的用例，`cmake --build build` 不会再编/跑它们；单配置生成器同样可以加这个 `--target`） |
 
 **为什么拉取后要重新配置**：CMakeLists 用
 `file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")` 收集源文件 —— `GLOB` 是在
@@ -131,10 +131,10 @@ Copy-Item build\_deps\md4c-build\src\libmd4c*.dll build\ -Force
 | 枚举名用 `ERASE` 而不是 `DELETE` | Windows 的 `winnt.h` 把 `DELETE` 定义成访问权限宏（`0x00010000L`），MSVC 下会报语法错误 |
 | `DealProjectXML.cpp` 里的 `localtime_r` 兼容宏 | MSVC 没有 POSIX 的 `localtime_r`（只有参数顺序相反的 `localtime_s`）；MinGW-w64 在严格模式下也不声明它，见下一节 |
 
-另外：不带 `--target` 直接跑 `cmake --build build`，会因为 jsoncpp 自带的测试工程
-`jsoncpp_test.exe` 找不到 `jsoncpp.dll` 而返回 exit code 1 —— 这与本项目无关。
-只编主程序请加 `--target TinyEDA`；想彻底消掉噪音可以在 CMakeLists 里加
-`set(JSONCPP_WITH_TESTS OFF CACHE BOOL "" FORCE)`。
+另外：CMakeLists 已关闭 jsoncpp 自带的测试工程（`JSONCPP_WITH_TESTS` 与
+`JSONCPP_WITH_POST_BUILD_UNITTEST` 都设为 OFF），所以不带 `--target` 直接跑
+`cmake --build build` 也不会再因 `jsoncpp_test.exe` 找不到 `libjsoncpp.dll` 而返回 exit code 1；
+只想编主程序仍可加 `--target TinyEDA`。
 
 ### MinGW-w64 上必须注意的几点（已写进 CMakeLists / 源码）
 
@@ -248,18 +248,37 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 - 菜单展开前会按面板实际可见性重新同步勾选，避免快捷键/关闭按钮与菜单状态不一致。
 - 菜单位置固定在「文件 / 编辑 / 模拟 / 功能面板」，不再单独占用「视图」「Verilog」两个一级菜单。
 
+### 网络标签、电源符号与元件标注
+
+画布支持画一张「可读、可导网表」的原理图，不再只是逻辑门连线图：
+
+| 功能 | 怎么用 |
+|---|---|
+| **元件标注** | 新放置的元件自动编号（`R1`/`U3`，前缀来自元数据的 `reference_prefix`）；位号画在符号上方、值画在下方；48 脚这类大元件的引脚编号/名称直接画在符号上。属性栏可编辑「位号」「值」。菜单「功能面板 → 元件标注」可整体关闭，回到只有图形 + 引脚圆点的旧外观 |
+| **网络标签** | 工具栏「网络标签」→ 在画布上单击（靠近引脚/导线端点会吸附）→ 立刻输入网络名。双击改名、选中后 `Del` 删除。同名标签在导出网表时属于同一个网络（同 `scope`） |
+| **电源符号** | 资源树「电源符号」里的 `GND` / `VCC` / `+3V3` / `+5V`：放到导线上即可把该网络命名为对应电源网络。**画布上任意两处同名电源符号会自动并成一个全局网络**（KiCad 的电源符号语义），电源符号本身不导出为元件 |
+
+实现要点：
+
+- 网络标签只吸附**引脚/导线端点**——导线中段本来就不建立电气连接，贴在中段等于没连。
+- 标签与电源符号都使用项目 XML 里已有的 `<label>` 注解（`scope=local/power`），因此旧的读写实现、撤销栈、网表命名逻辑全部复用，没有新增 XML 格式。
+- 电源符号在 `src/Netlist/PcbProjectAdapter` 里按 `power_net` 合成一条 `scope="power"` 的标签（`synthetic=true`，不参与“孤立标签”告警），所以两处 `GND` 会落到同一个标签节点上。
+- 元数据新增四个可选键：`symbol_width` / `symbol_height`（符号逻辑尺寸，缺省仍按内联规则 80×80、端子 40×40）、`show_pin_text`（是否画引脚编号/名称，缺省按 `pins.size() >= 8` 推导）、`power_net`（电源符号的网络名）。
+- 自有元件的 SVG 放在 `src/assets/custom-symbols/SVG/`（查找优先级高于第三方符号库 `src/assets/electronic-symbols/SVG/`），不往第三方库里混文件。
+- `STM32F103C8T6`（LQFP-48）由 `src/metadata/gen_mcu.py` 从 `pin_tables/STM32F103C8T6.csv` 生成 `mcu.json` 与符号 SVG：引脚表对着数据手册核对 CSV 即可，几何（框大小、引脚 x/y、网格对齐）由脚本算，避免手抄 48 个坐标出错。
+
 ### 界面主题与动效
 
-- 颜色、圆角、间距、动效时长集中在 `src/Theme/Theme.hpp`；仿真电平颜色仍由画布单独管理。
-- 按钮使用 `ThemedButton`：GDI+ 画抗锯齿圆角/阴影/焦点环，GDI 画文字，避免中文发虚；悬停、按压、选中有 80–160ms 的过渡。
-- 左侧栏（元件调色板、资源树）、属性栏、AI 面板、Verilog 面板统一用 `CardPanel`：页面底色 + 圆角卡片 + 1px 描边 + 轻阴影。
+- 颜色、直角半径（当前为 0）、间距、动效时长集中在 `src/Theme/Theme.hpp`；主题是**纯白底 + 中性灰黑描边/文字的单色风格**（品牌青色已移除），仿真电平与语法高亮颜色仍由各自模块管理。
+- 按钮使用 `ThemedButton`：GDI+ 画抗锯齿直角/焦点环（扁平无阴影），GDI 画文字，避免中文发虚；悬停、按压、选中有 80–160ms 的过渡。
+- 左侧栏（元件调色板、资源树）、属性栏、AI 面板、Verilog 面板统一用 `CardPanel`：纯白页面底色 + 直角卡片 + 1px 中性灰描边（无阴影）。
 - 调色板按钮保持 36×36，门/端子/工具图标按 24px 渲染；按钮本身不再放大，避免挤出左侧栏。
 - 调色板保持 **2 行 5 列**（按钮 36×36、间隔 3px），两行图标列位严格对齐；第二行是
   `同或门 非门 │ 导线 │ 输入端子 输出端子`，两条 1px 浅色竖线（`UiTheme::Border`，与卡片描边同色系）
   **插在网格间隔正中**、不额外占列，把 门 | 导线 | 输入/输出端子 三种类型划开——
   它们在画布上行为不同（逻辑元件 / 连线 / 仿真激励与观测），比只靠图标区分直观。
   竖线高度与按钮等高（36px），实现见 `ToolBar::make_vertical_rule()`。
-- 四个分栏用 `ThemedSplitter`：去掉原生 3D 边框，拖动时实时缩放，悬停显示圆角抓手；分隔器开启窗口级双缓冲（MSW `WS_EX_COMPOSITED`），Canvas 关闭系统擦背景并全部使用 `Refresh(false)`，避免拖动分栏时画布白闪/黑闪。
+- 四个分栏用 `ThemedSplitter`：去掉原生 3D 边框，拖动时实时缩放，悬停显示直角抓手；分隔器开启窗口级双缓冲（MSW `WS_EX_COMPOSITED`），Canvas 关闭系统擦背景并全部使用 `Refresh(false)`，避免拖动分栏时画布白闪/黑闪。
 - 属性栏内容放在可滚动容器里；参数多时出现纵向滚动条，不会被卡片底边截断。
 - 从调色板/资源树点选元件时，属性栏立即显示该元件的“待放置”预览（名称/类型/描述），编辑结果会随放置复制到正式实例。
 - 门的逻辑引脚与 SVG 引脚线对齐：80px 显示下输入/输出引脚位于 `x=±40`、`y=±10/0`，引脚圆点在符号之上绘制。
@@ -306,7 +325,7 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 |---|---|
 | `src/DealProjectXML/` | **项目文件（.xml）读写**。上层统一调用这里的 `SaveProject` / `LoadProject` / `CollectFromCanvas` / `ApplyToCanvas` / `ReadXml` / `WriteXml`，格式见下节 |
 | `src/Settings/` | 用户配置文件（settings.xml）的读写、项目根目录识别 |
-| `src/Theme/` | 共享浅色主题：`Theme.hpp` 的颜色/圆角/间距/动效 token 与绘制工具，`ThemedButton`（抗锯齿圆角 + 阴影 + 动效），`ThemedSplitter`（自绘分隔条抓手），`CardPanel`（统一圆角卡片容器与关闭按钮） |
+| `src/Theme/` | 共享纯白单色主题：`Theme.hpp` 的颜色/直角半径/间距/动效 token 与绘制工具，`ThemedButton`（抗锯齿直角 + 动效，无阴影），`ThemedSplitter`（自绘直角抓手），`CardPanel`（统一直角卡片容器与关闭按钮） |
 | `src/MenuBar/` | `MenuBar` 负责菜单结构（含「功能面板」勾选同步）；`FileActions` 实现新建/打开/保存/另存为/设置默认目录/退出与未保存确认；`OpenLocationDialog` 是「从哪开始找」的三选一对话框 |
 | `src/Canva/` | 画布：逻辑坐标系与缩放/平移，元件与导线的放置、选中、拖动、删除、克隆、网格与导线绘制；`CanvasItem`/`Symbol`/`Linking` 数据模型；`ItemSVG` 按类型串加载 SVG 与元数据（共享缓存）；`ToolBar` 是左侧栏里的**元件调色板**（与非门…导线 + 选择/删除/克隆），继承 `CardPanel`，画布只借它清按钮高亮；`assets/Tools/*.svg` 是调色板里导线/选择/删除/克隆的小图标（渲染为 24px） |
 | `src/metadata/` | 元件元数据 JSON（每个元件一条定义，`type` 是主键）+ JSON 读取器；`footprint_catalog.json` 是按 `type`/`category` 组织的封装候选表（属性栏「封装」下拉框的数据源） |
@@ -315,7 +334,7 @@ curl 用 Schannel（直接读系统证书库），所以**不需要** OpenSSL、
 | `src/Explorer/` | 左侧栏下半部分的资源树（`CardPanel`）：按类别列出所有元件（天线/音频/…/**门**/…/晶体管 共 16 类，类别名沿用英文类别名的字母序；「门」= `LogicGate`，收纳 `gates.json` 里 7 个逻辑门），点击后进入放置模式 |
 | `src/AttributeBar/` | 画布下方的属性栏（`CardPanel` + `wxScrolledWindow`）：显示并编辑当前元件的元数据；端子会显示“仅用于仿真”提示；调色板/资源树点选时显示待放置预览 |
 | `src/App.cpp`、`src/App.hpp` | 程序入口（`wxIMPLEMENT_APP`，注册图片格式处理器后创建主窗口） |
-| `src/MainFrame.*` | 主窗口布局（类似 Logisim）：左侧栏 = 元件调色板 + 资源树，中间 = 画布 + 属性栏，最右 = 可折叠的 AI 助手面板；四个分栏统一使用 `ThemedSplitter`。底部状态栏四段：① 状态/提示 ② 光标逻辑坐标 ③ 缩放与网格 ④ 仿真摘要（数字用**全角**、提示语不混半角字母 —— 状态栏是原生控件，中文与半角字符混排会被 GDI 的字体链接渲染得发虚发花）；同时持有仿真会话、绑定模拟菜单并按内容变化去抖重建仿真，负责「功能面板」菜单勾选同步 |
+| `src/MainFrame.*` | 主窗口布局（类似 Logisim）：左侧栏 = 元件调色板 + 资源树，中间 = 画布 + 属性栏，最右 = 可折叠的 AI 助手面板；四个分栏统一使用 `ThemedSplitter`；Win11 下通过 `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE)` 取消顶层窗口圆角，让外框也保持直角。底部状态栏四段：① 状态/提示 ② 光标逻辑坐标 ③ 缩放与网格 ④ 仿真摘要（数字用**全角**、提示语不混半角字母 —— 状态栏是原生控件，中文与半角字符混排会被 GDI 的字体链接渲染得发虚发花）；同时持有仿真会话、绑定模拟菜单并按内容变化去抖重建仿真，负责「功能面板」菜单勾选同步 |
 | `src/TinyEDA.rc`、`src/TinyEDA.manifest`、`src/assets/TinyEDA.ico` | **Windows 资源脚本**：往 exe 里嵌「comctl32 v6 清单」和「程序图标」。清单让控件用现代主题外观，`wxButton::SetBitmap` 依赖的 `BCM_SETIMAGELIST` 才被支持（否则左侧调色板的图标不显示）；图标是 16/20/24/32/40/48/64/96/128/256 十个尺寸的 `.ico`（由 `src/assets/make_app_icon.py` 从 `app_icon_source.png` 生成），决定 exe 在资源管理器/任务栏上的样子；窗口标题栏与任务栏按钮的图标由 `MainFrame` 用 `SetIcons()` 从同一份资源按尺寸取出（高 DPI 下才不糊）。CMake 里 `enable_language(RC)` + `target_sources` 挂上，只在 `WIN32` 下生效 |
 
 > 约定：项目文件（`.xml`）的读写**只有 `src/DealProjectXML` 一处实现**，其它模块不要再各写一套；
@@ -522,5 +541,5 @@ teda-project           根元素（schema-version 属性标明格式版本）
 - `<modified>` 每次保存都会刷新为当时时间（设计如此）；`<name>` 为空时写成 `Untitled`。
 - 本机工作区里保留、但不参与构建、也不进版本库的文件：`src/ExplorerBak/`（备份目录）、
   `src/main.cpp`（本地测试入口）、`src/Explorer.zip`。CMakeLists 里有对应的排除规则。
-- 直接 `cmake --build build` 会因 jsoncpp 自带测试工程返回 exit code 1（与本项目无关），
-  只编主程序请用 `--target TinyEDA`。
+- `cmake --build build` 现在不会再受 jsoncpp 自带测试影响（已在 CMakeLists 里关闭）；
+  只编主程序仍可用 `--target TinyEDA`。

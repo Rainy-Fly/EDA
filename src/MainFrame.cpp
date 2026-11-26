@@ -17,6 +17,11 @@
 #include"./Theme/Theme.hpp"
 #include"./Theme/ThemedSplitter.hpp"
 
+#ifdef __WXMSW__
+#include <wx/msw/wrapwin.h>
+#include <dwmapi.h>
+#endif
+
 //先摘掉属性栏的回调：它指向下面的FileActions，必须在成员析构前断开
 MainFrame::~MainFrame(){
     //先停仿真定时器、断开画布上的回调：它们都指向本对象，成员析构后就会悬空
@@ -65,6 +70,18 @@ wxIconBundle load_app_icons(){
     return bundle;
 }
 
+//Win11 默认给顶层窗口加圆角；纯白直角主题要求外框也是直角。
+//DWMWA_WINDOW_CORNER_PREFERENCE(33) 只在 Win11 生效；旧系统/旧 SDK 下
+//调用失败无副作用，因此直接调用、不检查返回值。
+void disable_rounded_window_corners(wxWindow* window){
+    constexpr DWORD kWindowCornerPreference = 33;   // DWMWA_WINDOW_CORNER_PREFERENCE
+    constexpr int kDoNotRound = 1;                  // DWMWCP_DONOTROUND
+    const int preference = kDoNotRound;
+    ::DwmSetWindowAttribute(static_cast<HWND>(window->GetHWND()),
+                            kWindowCornerPreference,
+                            &preference, sizeof(preference));
+}
+
 } // namespace
 #endif
 
@@ -90,6 +107,8 @@ MainFrame::MainFrame()
         wxIconBundle app_icons = load_app_icons();
         if(!app_icons.IsEmpty()) SetIcons(app_icons);
     }
+    //纯白直角主题：取消 Win11 顶层窗口的圆角外框
+    disable_rounded_window_corners(this);
 #endif
     //（代码面板默认隐藏，见下方 canvas_splitter 初始化）
     //中文字体：wx 默认界面字体是 "MS Shell Dlg 2"（Tahoma），它没有中文字形，
@@ -184,6 +203,8 @@ MainFrame::MainFrame()
     Bind(wxEVT_MENU, &MainFrame::OnToggleAgent, this, ID_SHOW_AGENT);
     //功能面板菜单：切换代码面板显隐（勾选状态与面板实际状态同步）
     Bind(wxEVT_MENU, &MainFrame::OnToggleVerilogPanel, this, ID_SHOW_VERILOG_PANEL);
+    //功能面板菜单：切换画布上的元件标注（位号/值/引脚编号与名称）
+    Bind(wxEVT_MENU, &MainFrame::OnToggleAnnotations, this, ID_SHOW_ANNOTATIONS);
     //菜单展开前再同步一次：面板可能被关闭按钮或快捷键改过
     Bind(wxEVT_MENU_OPEN, &MainFrame::OnMenuOpen, this);
 
@@ -191,7 +212,11 @@ MainFrame::MainFrame()
     attribute_bar->set_edited_callback([this]{
         //属性栏直接改元件字段，不走画布内部的改动通知，所以这里补记撤销点。
         //key 固定为 "attr"：同一时间窗内连续输入会合并成一步（敲 "10k" 不算三步）
-        if(canvas) canvas->commit_undo_step("attr");
+        if(canvas){
+            canvas->commit_undo_step("attr");
+            //位号/值画在画布上：属性栏改了要立刻重画，否则画布上还是旧文字
+            canvas->Refresh(false);
+        }
         file_actions->mark_modified();
     });
 
@@ -250,11 +275,15 @@ MainFrame::MainFrame()
     Center();
 }
 
+//命令行参数打开项目：转给 FileActions（它负责读文件、重置撤销栈、刷新标题）
+bool MainFrame::open_project_file(const wxString& path){
+    return file_actions ? file_actions->open_path(path) : false;
+}
+
 //---- 仿真（模拟菜单）----
 
 //内容变化后延迟 80ms 重建：加载/批量操作时多次通知只合并成一次
-void MainFrame::ScheduleSimulationRebuild(){
-    simulation_timer.StartOnce(80);
+void MainFrame::ScheduleSimulationRebuild(){    simulation_timer.StartOnce(80);
 }
 
 void MainFrame::OnSimulationTimer(wxTimerEvent&){
@@ -356,8 +385,16 @@ void MainFrame::OnToggleVerilogPanel(wxCommandEvent&){
 
 void MainFrame::SyncPanelMenu(){
     if(menu_bar){
-        menu_bar->SyncPanelStates(show && show->Visible(), verilog_visible);
+        menu_bar->SyncPanelStates(show && show->Visible(), verilog_visible,
+                                  canvas && canvas->show_annotations_enabled());
     }
+}
+
+//功能面板菜单：切换元件标注显示（关闭后回到"只有图形 + 引脚圆点"的旧外观）
+void MainFrame::OnToggleAnnotations(wxCommandEvent&){
+    if(!canvas) return;
+    canvas->set_show_annotations(!canvas->show_annotations_enabled());
+    SyncPanelMenu();
 }
 
 void MainFrame::OnMenuOpen(wxMenuEvent& event){

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 250">
+  <!-- STM32F103C8T6 的元件框：引脚由画布按元数据绘制，这里只画外形 -->
+  <rect x="1" y="1" width="198" height="248" rx="4" ry="4"
+        fill="#FFFFC2" stroke="#840000" stroke-width="2"/>
+</svg>

@@ -87,6 +87,20 @@ public:
     std::string value;
     std::string value_parameter;   //值来自哪个参数（如 "resistance"）
 
+    //---- 符号外观（元数据 2.1）----
+    // 符号在画布上的逻辑尺寸（scale=1 时即像素）。0 = 未设置，按内建规则：
+    // 仿真端子 40×40，其余 80×80（保持旧元数据的外观不变）。
+    // 引脚多的元件（MCU/连接器）需要更大的框，否则引脚点会散在图标外面。
+    int symbol_width = 0;
+    int symbol_height = 0;
+    // 是否把引脚编号/名称画在符号上。0 脚数据少的元件默认关闭，避免文字盖住图形
+    // （是否开启在读取元数据时按引脚数推导，JSON 里写 true/false 可强制覆盖）。
+    bool show_pin_text = false;
+
+    // 非空 ⇒ 该元件是电源符号（GND/VCC/+3V3…）。导出网表时不按实体元件导出，
+    // 而是在其引脚坐标处合成一条 scope="power" 的网络标签，实现 KiCad 的全局电源并网。
+    std::string power_net;
+
     // 可选封装候选（来自 src/metadata/footprint_catalog.json，按 type/category 匹配）。
     // 定义默认 footprint 始终作为第一项存在；属性栏据此生成下拉列表。
     std::vector<MetaDataFootprint> footprint_choices;

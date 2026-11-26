@@ -62,7 +62,7 @@ std::string MarkdownToHtml(const std::string& md){
 } // namespace
 
 ChatHtmlWindow::ChatHtmlWindow(wxWindow* parent) : wxHtmlWindow(parent){
-    //全局注册一次：内存文件系统 + 两个圆形头像位图（品牌青色系）
+    //全局注册一次：内存文件系统 + 两个方形/圆形头像位图（中性灰，深→中）
     static const bool init = []{
         wxInitAllImageHandlers();
         wxFileSystem::AddHandler(new wxMemoryFSHandler);
@@ -240,26 +240,26 @@ void ChatPanel::RemoveThinking(){
 
 void ChatPanel::RebuildHtml(){
     wxString h;
-    h += wxT("<html><body bgcolor=\"#FFFFFF\"><font color=\"#0B2B2F\">");
+    h += wxT("<html><body bgcolor=\"#FFFFFF\"><font color=\"#1A1A1A\">");
     if(msgs_.empty()){
-        h += wxT("<p><font color=\"#7F969B\">向AI提问，或让它修改当前电路。</font></p>");
+        h += wxT("<p><font color=\"#8C8C8C\">向AI提问，或让它修改当前电路。</font></p>");
     }
     for(int i = 0; i < (int)msgs_.size(); ++i){
         const ChatMsg& m = msgs_[i];
         switch(m.kind){
             case ChatMsg::Kind::User:
-                //靠右：气泡 + 蓝色头像
+                //靠右：浅灰气泡 + 深灰头像
                 h += wxString::Format(
                     wxT("<table width=\"100%%\" cellspacing=\"2\" cellpadding=\"0\"><tr>"
                         "<td align=\"right\"><table cellspacing=\"0\" cellpadding=\"6\"><tr>"
-                        "<td bgcolor=\"#D1F7FA\">%s</td>"
+                        "<td bgcolor=\"#F0F0F0\">%s</td>"
                         "<td><img src=\"memory:avatar_user.png\" width=\"36\" height=\"36\"></td>"
                         "</tr></table></td></tr></table>"),
                     U8(Text2Html(m.text)));
                 break;
 
             case ChatMsg::Kind::AI:
-                //靠左：绿色头像 + 白色气泡（AI 回复渲染 Markdown）
+                //靠左：中灰头像 + 白色气泡（AI 回复渲染 Markdown）
                 h += wxString::Format(
                     wxT("<table width=\"100%%\" cellspacing=\"2\" cellpadding=\"0\"><tr>"
                         "<td><table cellspacing=\"0\" cellpadding=\"6\"><tr>"
@@ -271,25 +271,25 @@ void ChatPanel::RebuildHtml(){
 
             case ChatMsg::Kind::Tool:
                 {
-                    //工具调用块：浅黄底，默认展开显示参数+结果，点头部链接折叠/展开
+                    //工具调用块：浅灰底，默认展开显示参数+结果，点头部链接折叠/展开
                     wxString block;
                     block += wxT("<table width=\"100%\" cellspacing=\"2\" cellpadding=\"0\"><tr><td>"
                                  "<table cellspacing=\"0\" cellpadding=\"6\"><tr>"
-                                 "<td bgcolor=\"#EEF6F7\">");
+                                 "<td bgcolor=\"#F5F5F5\">");
                     block += wxString::Format(
                         wxT("<b><a href=\"tool:%d\">%s</a></b>"),
                         i, U8(EscapeHtml(m.text)));
                     if(m.expanded){
                         if(!m.args.empty()){
-                            block += wxT("<br><font color=\"#4F6B70\">参数: </font>");
+                            block += wxT("<br><font color=\"#595959\">参数: </font>");
                             block += U8(EscapeHtml(Clamp(m.args, 200)));
                         }
                         if(!m.result.empty()){
-                            block += wxT("<br><font color=\"#4F6B70\">结果: </font>");
+                            block += wxT("<br><font color=\"#595959\">结果: </font>");
                             block += U8(EscapeHtml(Clamp(m.result, 400)));
                         }
                     }else{
-                        block += wxT(" <font color=\"#7F969B\">(已折叠)</font>");
+                        block += wxT(" <font color=\"#8C8C8C\">(已折叠)</font>");
                     }
                     block += wxT("</td></tr></table></td></tr></table>");
                     h += block;
@@ -303,7 +303,7 @@ void ChatPanel::RebuildHtml(){
                                 "<table cellspacing=\"0\" cellpadding=\"6\"><tr>"
                                 "<td bgcolor=\"#FDECEC\">");
                     block += wxT("<b><font color=\"#C93636\">错误</font></b><br>");
-                    block += wxT("<font color=\"#0B2B2F\">");
+                    block += wxT("<font color=\"#1A1A1A\">");
                     block += U8(Text2Html(m.text));
                     block += wxT("</font></td></tr></table></td></tr></table>");
                     h += block;
@@ -312,7 +312,7 @@ void ChatPanel::RebuildHtml(){
 
             case ChatMsg::Kind::Thinking:
                 h += wxT("<table width=\"100%\" cellspacing=\"2\"><tr><td>"
-                         "<font color=\"#7F969B\"><i>AI 正在思考…</i></font>"
+                         "<font color=\"#8C8C8C\"><i>AI 正在思考…</i></font>"
                          "</td></tr></table>");
                 break;
         }

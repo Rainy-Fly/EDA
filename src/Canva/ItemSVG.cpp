@@ -70,6 +70,8 @@ std::string generic_svg_file(const std::string& name){
 std::vector<wxString> candidate_paths(ItemType type, const std::string& generic_file){
     std::vector<wxString> paths;
     const wxString rel_electro = wxString::FromUTF8("src/assets/electronic-symbols/SVG/");
+    //自有元件（MCU、电源符号…）放这里，不与第三方符号库混在一起
+    const wxString rel_custom = wxString::FromUTF8("src/assets/custom-symbols/SVG/");
 
     wxString root;
     {
@@ -80,7 +82,9 @@ std::vector<wxString> candidate_paths(ItemType type, const std::string& generic_
     if(type == ItemType::GENERIC){
         if(generic_file.empty()) return paths;
         const wxString file = wxString::FromUTF8(generic_file.c_str()) + wxT(".svg");
-        paths.push_back(rel_electro + file);
+        paths.push_back(rel_custom + file);        //先找自有符号
+        paths.push_back(root + wxFILE_SEP_PATH + rel_custom + file);
+        paths.push_back(rel_electro + file);       //再回落到电子符号库
         paths.push_back(root + wxFILE_SEP_PATH + rel_electro + file);
         return paths;
     }
@@ -97,14 +101,24 @@ std::vector<wxString> candidate_paths(ItemType type, const std::string& generic_
     return paths;
 }
 
+// 符号在画布上的逻辑尺寸（= scale 1 时的像素）。
+// 元数据 symbol_width/symbol_height 优先；未设置时沿用旧规则：
+// 输入/输出端子仅用于仿真，显示尺寸减半到 40×40；其余 80×80。
+wxSize symbol_size_of(const std::string& name, ItemType type, const std::string& generic_file){
+    wxSize size = (generic_file == "IN_TERMINAL" || generic_file == "OUT_TERMINAL")
+                      ? wxSize(40, 40)
+                      : wxSize(80, 80);
+    if(MetaData* md = CanvasItem::load_config(type, name)){
+        if(md->symbol_width > 0 && md->symbol_height > 0)
+            size = wxSize(md->symbol_width, md->symbol_height);
+        delete md;
+    }
+    return size;
+}
+
 //按候选路径提取SVG为wxBitmapBundle；全部缺失返回空bundle（不报错）。
-//默认尺寸取80×80（比电子符号库viewBox的150小，元件默认显示更小巧）。
-//输入/输出端子仅用于仿真，显示尺寸减半到40×40，避免模拟测试点喧宾夺主。
-const wxBitmapBundle extract_svg(ItemType type, const std::string& generic_file){
-    const wxSize default_size =
-        (generic_file == "IN_TERMINAL" || generic_file == "OUT_TERMINAL")
-            ? wxSize(40, 40)
-            : wxSize(80, 80);
+const wxBitmapBundle extract_svg(ItemType type, const std::string& generic_file,
+                                 const wxSize& default_size){
     for(const wxString& path : candidate_paths(type, generic_file)){
         if(!wxFileExists(path)) continue;
         wxBitmapBundle bundle = wxBitmapBundle::FromSVGFile(path, default_size);
@@ -114,7 +128,8 @@ const wxBitmapBundle extract_svg(ItemType type, const std::string& generic_file)
 }
 
 //共享SVG缓存：每类元件只有一份wxBitmapBundle，所有实例/虚影/按钮图标都引用它。
-//key：门类用类型串（"NAND"…）；通用元件用 "G:"+类型串（"G:Resistor-IEC-Standard"）。
+//key：门类用类型串（"NAND"…）；通用元件用 "G:"+类型串（"G:Resistor-IEC-Standard"），
+//并追加符号尺寸——同一个元件定义在不同尺寸下是两个不同的bundle。
 //unordered_map的引用/指针在rehash后依然有效，且这里插入后不再修改，指针稳定
 std::unordered_map<std::string, wxBitmapBundle>& bundle_cache(){
     static std::unordered_map<std::string, wxBitmapBundle> cache;
@@ -135,12 +150,14 @@ const wxBitmapBundle* ItemSVG_bundle(const std::string& name){
     }else{
         cache_key = item_type_name(type);
     }
+    const wxSize size = symbol_size_of(name, type, generic_file);
+    cache_key += wxString::Format(wxT(":%dx%d"), size.x, size.y).ToStdString();
 
     auto& cache = bundle_cache();
     auto it = cache.find(cache_key);
     if(it != cache.end()) return &it->second;   //已提取过（含提取失败缓存的空bundle）
 
-    wxBitmapBundle bundle = extract_svg(type, generic_file);
+    wxBitmapBundle bundle = extract_svg(type, generic_file, size);
     auto result = cache.emplace(cache_key, std::move(bundle));
     return &result.first->second;
 }

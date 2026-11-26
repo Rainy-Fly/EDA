@@ -43,6 +43,9 @@ private:
     void add_editable_value(wxSizer* sizer, const wxString& label,
                             const std::string& meta_key,
                             const wxString& value);             //可编辑行：改后写回元数据
+    // 可编辑行：改后写回【元件实例】而不是元数据（位号/值属于实例，见于 CanvasItem）
+    void add_instance_value(wxSizer* sizer, const wxString& label,
+                            bool is_reference, const wxString& value);
     void add_footprint_value(wxSizer* sizer, CanvasItem* item);  //封装行：可编辑下拉框
     void set_footprint_value(CanvasItem* item,
                              const std::string& value);         //写回实例封装覆盖

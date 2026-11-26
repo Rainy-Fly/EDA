@@ -20,6 +20,9 @@
       { "name": "Inductor_SMD:L_0603_1608Metric", "pads": 2 },
       { "name": "Inductor_SMD:L_0805_2012Metric", "pads": 2 }
     ],
+    "STM32F103C8T6": [
+      { "name": "Package_QFP:LQFP-48_7x7mm_P0.5mm", "pads": 48 }
+    ],
     "Miscellaneous-COM-ADC": [
       { "name": "Package_DIP:DIP-8_W7.62mm", "pads": 8 },
       { "name": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", "pads": 8 }

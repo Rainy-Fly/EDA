@@ -15,6 +15,7 @@ enum class ToolAction{
     ACTIVATE, //激活：单击开关/输入端子切换 0/1（只有此模式会改元件状态）
     ERASE,    //删除：点击元件即删除
     CLONE,    //克隆：点击元件复制出一个跟随鼠标的虚影，再点击放置
+    LABEL,    //网络标签：单击放置并命名（标签不是元件，单独一套增删改逻辑）
 };
 
 // 工具条（元件调色板）：放在主窗口左侧栏、资源树上方。
@@ -23,7 +24,7 @@ enum class ToolAction{
 // 元件仍按 2 行 5 列排列（按钮 36×36、间隔 3px）；
 // 只在第二行图标之间的间隔里插 1px 浅色竖线，把 门 | 导线 | 输入/输出端子 三组划开
 // （竖线塞在网格间隔内，不额外占列，两行仍然严格对齐）。
-// 继承 CardPanel：外侧统一圆角卡片 + “元件”标题；按钮使用扁平 ThemedButton。
+// 继承 CardPanel：外侧统一直角卡片 + “元件”标题；按钮使用扁平 ThemedButton。
 class ToolBar : public CardPanel{
 public:
     ToolBar(wxWindow* parent, Canvas* canvas);

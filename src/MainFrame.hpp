@@ -27,9 +27,13 @@ public:
     MainFrame();
     //必须在.cpp里定义：FileActions在此只是前向声明，unique_ptr的析构需要完整类型
     ~MainFrame() override;
+
+    //按路径打开项目（命令行参数用）；失败返回 false 且不改动画布
+    bool open_project_file(const wxString& path);
 private:
     void OnToggleAgent(wxCommandEvent& e);   //功能面板菜单：显示/隐藏 AI 助手面板
     void OnToggleVerilogPanel(wxCommandEvent& e);   //功能面板菜单：显示/隐藏代码面板
+    void OnToggleAnnotations(wxCommandEvent& e);     //功能面板菜单：显示/隐藏元件标注
     void SetAgentVisible(bool visible);
     void SetVerilogPanelVisible(bool visible);
     void SyncPanelMenu();                    //把面板实际可见性回写到菜单勾选

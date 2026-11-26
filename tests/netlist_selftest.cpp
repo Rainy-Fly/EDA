@@ -156,6 +156,88 @@ NetlistData::PcbSnapshotComponent pcb_single_pin(const std::string& id,
   return component;
 }
 
+void test_pcb_power_symbols() {
+  using namespace NetlistData;
+  PcbProjectSnapshot project;
+  project.projectName = "power";
+
+  // 电源符号：exportable=false，只带 powerNet；适配层会为它合成一条 scope=power 的标签
+  auto power = [&](std::string id, const std::string& net, int x, int y) {
+    PcbSnapshotComponent component;
+    component.instanceId = id;
+    component.type = "PWR-" + net;
+    component.reference = "#PWR" + id;
+    component.value = net;
+    component.powerNet = net;
+    component.exportable = false;
+    PcbSnapshotPin pin;
+    pin.id = net;
+    pin.name = net;
+    pin.number = "1";
+    pin.position = PcbPoint{x, y};
+    component.pins.push_back(std::move(pin));
+    project.components.push_back(std::move(component));
+
+    PcbSnapshotLabel label;
+    label.id = "pwr:" + id;
+    label.text = net;
+    label.scope = "power";
+    label.position = PcbPoint{x, y};
+    label.synthetic = true;
+    project.labels.push_back(std::move(label));
+  };
+
+  // 电阻：A 脚接电源符号，B 脚悬空
+  auto resistor = [&](std::string id, std::string reference, int ax, int ay) {
+    PcbSnapshotComponent component;
+    component.instanceId = id;
+    component.type = "Resistor";
+    component.reference = std::move(reference);
+    component.value = "10k";
+    component.footprint = "Resistor_SMD:R_0603_1608Metric";
+    PcbSnapshotPin a;
+    a.id = "A"; a.name = "A"; a.number = "1";
+    a.position = PcbPoint{ax, ay};
+    PcbSnapshotPin b;
+    b.id = "B"; b.name = "B"; b.number = "2";
+    b.position = PcbPoint{ax + 50, ay};
+    component.pins = {std::move(a), std::move(b)};
+    project.components.push_back(std::move(component));
+  };
+
+  // 两个互相隔开很远的"岛"，每个岛只有一条线：电源符号 —— 电阻 A 脚
+  power("1", "GND", 0, 0);
+  resistor("10", "R1", 100, 0);
+  project.wires.push_back({"w1", {{0, 0}, {100, 0}}, false});
+
+  power("2", "GND", 1000, 0);
+  resistor("20", "R2", 1100, 0);
+  project.wires.push_back({"w2", {{1000, 0}, {1100, 0}}, false});
+
+  auto built = PcbNetlistBuilder::build(project);
+  check(built.ok(), "power symbols do not break the PCB builder");
+  if (!built.ok()) return;
+
+  // 电源符号不导出实体元件：只剩两个电阻
+  check(built.value->components.size() == 2, "power symbols are not exported as components");
+  // 两个岛因为同名 power 标签而并成一个网络
+  check(built.value->nets.size() == 1, "both GND islands merge into a single net");
+  if (built.value->nets.size() == 1) {
+    check(built.value->nets[0].name == "GND", "merged power net is named after power_net");
+    bool hasR1 = false, hasR2 = false;
+    for (const auto& node : built.value->nets[0].nodes) {
+      hasR1 |= node.reference == "R1" && node.pinNumber == "1";
+      hasR2 |= node.reference == "R2" && node.pinNumber == "1";
+    }
+    check(hasR1 && hasR2, "both resistors are on the merged GND net");
+  }
+  check(!contains_code(built.diagnostics, "PCB_NETLIST_LABEL_WITHOUT_WIRE"),
+        "synthetic power labels do not trigger the orphan-label warning");
+  check(!contains_code(built.diagnostics, "PCB_NETLIST_FOOTPRINT_MISSING") &&
+        !contains_code(built.diagnostics, "PCB_NETLIST_PIN_NUMBER_MISSING"),
+        "power symbols skip footprint/pad-number checks");
+}
+
 void test_pcb_builder_and_exporter() {
   using namespace NetlistData;
   auto project = pcb_fixture();
@@ -556,6 +638,7 @@ int main() {
             test_builder();
 
             test_pcb_builder_and_exporter();
+            test_pcb_power_symbols();
             test_pcb_reference_assignment();
             test_pcb_connectivity_rules();
             test_pcb_explicit_endpoints();

@@ -5,7 +5,7 @@
 #include <wx/timer.h>
 #include <functional>
 
-// 自绘圆角按钮：圆角、柔和阴影、悬停/按压/选中动效在 MSW 与 GTK 下表现一致。
+// 自绘按钮：直角/圆角由半径控制，扁平无阴影；悬停/按压/选中动效在 MSW 与 GTK 下表现一致。
 // 形状用 wxGraphicsContext 画（抗锯齿），文字/图标仍用 wxDC 画，避免中文发虚。
 class ThemedButton : public wxPanel{
 public:
@@ -28,7 +28,7 @@ public:
     // 扁平样式：默认不画底色/边框，悬停或选中时才出现（工具栏图标按钮用）。
     void SetFlat(bool flat = true);
     bool IsFlat() const { return flat_; }
-    // 圆角半径（物理像素）；小于 0 表示使用默认值 FromDIP(8)。
+    // 圆角半径（物理像素）；0 = 直角（当前主题），小于 0 表示使用默认值 UiTheme::RadiusButton。
     void SetCornerRadius(int radius);
     void SetShadowVisible(bool visible);
 
@@ -56,7 +56,7 @@ private:
     int corner_radius_ = -1;
     bool primary_ = false;
     bool flat_ = false;
-    bool shadow_ = true;
+    bool shadow_ = false;   // 扁平直角主题默认不画阴影
 
     bool hovered_ = false;
     bool pressed_ = false;

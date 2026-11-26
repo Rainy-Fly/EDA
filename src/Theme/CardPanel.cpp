@@ -105,8 +105,8 @@ void CardPanel::OnPaint(wxPaintEvent&){
     UiTheme::CardStyle style;
     style.fill = UiTheme::Surface;
     style.border = UiTheme::BorderSubtle;
-    style.radius = FromDIP(UiTheme::RadiusCard);
-    style.shadow = true;
+    style.radius = FromDIP(UiTheme::RadiusCard);   // 纯白直角主题下为 0
+    style.shadow = false;                          // 扁平直角：不画阴影，只留 1px 描边
 
     bool drawn = false;
     if(wxGraphicsContext* gc = wxGraphicsContext::CreateFromUnknownDC(dc)){
@@ -117,6 +117,9 @@ void CardPanel::OnPaint(wxPaintEvent&){
     if(!drawn){
         dc.SetPen(wxPen(style.border, FromDIP(1)));
         dc.SetBrush(wxBrush(style.fill));
-        dc.DrawRoundedRectangle(card, style.radius);
+        if(style.radius <= 0)
+            dc.DrawRectangle(card);
+        else
+            dc.DrawRoundedRectangle(card, style.radius);
     }
 }

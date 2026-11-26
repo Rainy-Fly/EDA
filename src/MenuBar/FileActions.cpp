@@ -475,17 +475,26 @@ bool FileActions::open_project(){
     //所以文件损坏/格式不对时画布保持原样（不会“打开失败还把画布清空了”）。
     //wxLogNull：否则 XML 解析失败时 wxWidgets 会先弹它自己的原始错误框，
     //和我们下面这条友好提示重复
+    if(!open_path(path)){
+        wxMessageBox(wxString::FromUTF8("无法读取该文件（不是有效的 TinyEDA 项目文件，或文件已损坏）：") + path,
+                     wxString::FromUTF8("打开失败"), wxOK | wxICON_ERROR, frame);
+        return false;
+    }
+    return true;
+}
+
+//按路径打开项目（不弹对话框）。命令行参数与自动化验证走这里。
+bool FileActions::open_path(const wxString& path){
+    if(path.empty()) return false;
+
     DealProjectXML::ProjectInfo loaded;
     bool ok = false;
     {
         wxLogNull no_log;
         ok = DealProjectXML::LoadProject(canvas, to_utf8(path), &loaded);
     }
-    if(!ok){
-        wxMessageBox(wxString::FromUTF8("无法读取该文件（不是有效的 TinyEDA 项目文件，或文件已损坏）：") + path,
-                     wxString::FromUTF8("打开失败"), wxOK | wxICON_ERROR, frame);
-        return false;
-    }
+    if(!ok) return false;
+
     info = loaded;
     //刚打开的项目是撤销的“起点”：清空历史、把基线设成现在这份内容
     //（ApplyToCanvas 重建时只在 clear_all_items 里记过一次基线，那会儿画布还是空的）

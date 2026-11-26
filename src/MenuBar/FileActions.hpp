@@ -28,6 +28,10 @@ public:
     //外部（如属性栏编辑属性）想标记“有未保存的修改”时调用
     void mark_modified();
 
+    //按路径打开项目（不弹任何对话框）：供命令行参数、脚本/自动化验证使用。
+    //失败返回 false，画布保持原样（DealProjectXML 内部先解析成功才动画布）
+    bool open_path(const wxString& path);
+
 private:
     wxFrame* frame;                   //宿主窗口（不拥有）
     Canvas* canvas;                   //画布（不拥有，由宿主窗口管理）

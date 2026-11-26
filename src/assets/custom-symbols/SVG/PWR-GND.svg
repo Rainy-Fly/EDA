@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <!-- 接地符号：竖线 + 三条递减横线。引脚在 (20,0)，即逻辑坐标 (0,-20) -->
+  <g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round">
+    <path d="M20 0v13"/>
+    <path d="M6 13h28"/>
+    <path d="M10 19h20"/>
+    <path d="M14 25h12"/>
+  </g>
+</svg>

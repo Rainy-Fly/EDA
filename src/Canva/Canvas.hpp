@@ -48,6 +48,7 @@ enum class EditTool{
     ACTIVATE,//激活：单击开关/输入端子切换 0/1（只有此模式会改元件状态）
     ERASE,   //删除：点击元件即删除
     CLONE,   //克隆：点击元件→复制出跟随鼠标的虚影，再点击放置
+    LABEL,   //网络标签：单击放置一个标签（吸附引脚/导线端点），双击改名，Del删除
 };
 
 // 画布：保持内部逻辑坐标系，像摄像机一样在逻辑网格coords上移动。
@@ -76,6 +77,11 @@ public:
     void set_status_callback(std::function<void(const wxString&)> callback);
     //注册“视口变化”回调（供状态栏显示缩放比例/网格步长）；注册时立即同步一次
     void set_view_callback(std::function<void(float scale, int grid_step)> callback);
+
+    //是否把元件标注画到画布上（位号/值/引脚编号与名称）。
+    //关闭后回到旧外观：元件只有图形 + 引脚小圆点（小符号默认就是这个样子）
+    void set_show_annotations(bool show);
+    bool show_annotations_enabled() const { return show_annotations; }
 
     //工具栏（元件调色板）现在由主窗口创建在左侧栏里，画布只借它的指针做按钮高亮清理
     void set_toolbar(ToolBar* tb) { toolbar = tb; }
@@ -147,6 +153,8 @@ private:
     std::function<void()> simulation_dirty_callback;  //内容变化回调（供主窗口重建仿真）
     Simulation::SimulationSession* simulation;        //仿真会话（不拥有）
     wxFont badge_font;                                //元件状态徽标字体
+    bool show_annotations = true;                     //是否画位号/值/引脚编号与名称
+    std::map<int, wxFont> font_cache;                 //像素高度 -> 字体（见 scaled_font）
     std::function<void(const wxPoint&, bool)> cursor_callback;  //光标逻辑坐标（状态栏坐标字段）
 
     //----- 撤销栈状态 -----
@@ -177,6 +185,7 @@ private:
     //----- 编辑工具(选择/删除/克隆)状态 -----
     EditTool edit_tool;                   //当前编辑工具
     CanvasItem* select_follow_item;       //选择模式下正在跟随鼠标的元件（nullptr=无）
+    int selected_label = -1;              //当前选中的网络标签（labels 下标；-1=无）
 
     //更新当前元件并触发回调（指针未变化时不触发）
     void set_current_item(CanvasItem* item);
@@ -225,6 +234,25 @@ private:
     void draw_ghost(wxDC& dc);  //绘制放置/克隆中的虚影（最上层）
     bool wire_hit(Linking* wire, const wxPoint& pos); //点到线段命中检测（窗口px）
     void draw_pins(wxDC& dc); //绘制所有元件的引脚（小圆点，网格对齐）
+    //按当前缩放取一个合适字号的字体（缓存：同一像素高度只建一次）。
+    //直接读父窗口字体，所以中文界面字体与 GB2312 编码能沿用下来，中文引脚名不乱码
+    wxFont scaled_font(int pixel_size);
+    //元件标注：位号画在符号上方、值画在下方（都是空字符串就跳过）
+    void draw_annotations(wxDC& dc);
+    //网络标签：锚点小方块 + 文本（power 域用蓝色，便于和普通标签区分）
+    void draw_labels(wxDC& dc);
+    //给新放置的元件自动编位号（R1/U1…）：在位号为空或被别的元件占用时才重新编号
+    void assign_reference(CanvasItem* item);
+
+    //----- 网络标签（Label 工具）-----
+    //放置一个标签：坐标吸附网格，靠近引脚/导线端点时吸到该点（否则标签不在电气连接上）
+    void place_label(const wxMouseEvent& event);
+    //命中检测：返回 labels 下标，没命中返回 -1
+    int label_at(const wxPoint& pos) const;
+    //改标签文字（空输入=取消改名）；idx 越界或用户取消时什么都不做
+    void rename_label(int idx);
+    //删除标签并记撤销点
+    void remove_label(int idx);
     //元件是不是"输入开关"：按元数据类别判断（新放置、仿真还没重建时也能正确识别）
     bool item_is_switch(const CanvasItem* item) const;
     //单击开关：State 0<->1（写进实例参数，随项目一起保存），并通知重建

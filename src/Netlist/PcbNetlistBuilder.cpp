@@ -419,7 +419,9 @@ PcbNetlistBuildResult PcbNetlistBuilder::build(const PcbProjectSnapshot& project
         }
     }
     for (const auto& label : project.labels) {
-        if (labelsById.count(label.id) && !referencedLabels.count(label.id)) {
+        // 电源符号合成的标签（synthetic）本来就不会被导线端点引用，不报“孤立标签”
+        if (!label.synthetic &&
+            labelsById.count(label.id) && !referencedLabels.count(label.id)) {
             sink.warning("PCB_NETLIST_LABEL_WITHOUT_WIRE",
                          "Label is not referenced by any wire endpoint.", label.id);
         }

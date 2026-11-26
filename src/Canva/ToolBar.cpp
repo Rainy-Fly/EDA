@@ -77,12 +77,14 @@ ToolBar::ToolBar(wxWindow* parent, Canvas* cvs)
     rule->SetMinSize(wxSize(-1, FromDIP(1)));
     outer->Add(rule, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(6));
 
-    //动作工具：选择/激活/删除/克隆，1 行 4 列
-    wxGridSizer* actions = new wxGridSizer(1, 4, FromDIP(3), FromDIP(3));
+    //动作工具：选择/激活/删除/克隆/网络标签，1 行 5 列
+    wxGridSizer* actions = new wxGridSizer(1, 5, FromDIP(3), FromDIP(3));
     add_action_button(actions, "选择", ToolAction::SELECT);
     add_action_button(actions, "激活", ToolAction::ACTIVATE);
     add_action_button(actions, "删除", ToolAction::ERASE);
     add_action_button(actions, "克隆", ToolAction::CLONE);
+    //网络标签：给引脚/导线端点起名字，导出网表时同名标签属于同一个网络
+    add_action_button(actions, "网络标签", ToolAction::LABEL);
     outer->Add(actions, 0, wxALIGN_CENTER_HORIZONTAL);
 
     Layout();
@@ -135,13 +137,14 @@ void ToolBar::on_tool_click(const std::string& name, ItemType type, ThemedButton
     canvas->select_tool(name, type);
 }
 
-//动作工具按钮：图标来自 src/Canva/assets/Tools/（select/activate/delete/clone.svg）
+//动作工具按钮：图标来自 src/Canva/assets/Tools/（select/activate/delete/clone/label.svg）
 void ToolBar::add_action_button(wxSizer* sizer, const std::string& label,
                                 ToolAction action){
     const wxString icon_file = (action == ToolAction::SELECT)   ? wxT("select.svg")
                              : (action == ToolAction::ACTIVATE) ? wxT("activate.svg")
                              : (action == ToolAction::ERASE)    ? wxT("delete.svg")
-                                                               : wxT("clone.svg");
+                             : (action == ToolAction::LABEL)    ? wxT("label.svg")
+                                                                : wxT("clone.svg");
     ThemedButton* btn = make_button(sizer, wxString::FromUTF8(label),
                                     tool_icon(icon_file, wxSize(24, 24)));
     btn->SetClickHandler([this, label, action, btn]{

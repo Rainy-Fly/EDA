@@ -1,0 +1,80 @@
+{
+  "file": "power.json",
+  "schema_version": "2.1",
+  "description": "电源符号：只提供全局网络名（power_net），不导出实体元件、不参与 PCB 网表的封装检查。画布上任意两处同名电源符号在导出网表时会并成一个全局网络（KiCad 的 VCC/GND 语义）。",
+  "library": { "id": "builtin", "version": "1.0" },
+  "components": [
+    {
+      "id": 11001,
+      "name": "地",
+      "name_en": "GND",
+      "type": "PWR-GND",
+      "category": "Power",
+      "description": "全局地网络。放在导线上即可把该网络命名为 GND，多处使用自动并网。",
+      "definition_version": "1",
+      "reference_prefix": "#PWR",
+      "symbol_width": 40,
+      "symbol_height": 40,
+      "show_pin_text": false,
+      "power_net": "GND",
+      "pins": [
+        { "id": "GND", "name": "GND", "number": "1", "direction": "power",
+          "electrical_type": "power", "x": 0, "y": -20, "width": 0 }
+      ]
+    },
+    {
+      "id": 11002,
+      "name": "电源 VCC",
+      "name_en": "VCC",
+      "type": "PWR-VCC",
+      "category": "Power",
+      "description": "全局电源网络 VCC。",
+      "definition_version": "1",
+      "reference_prefix": "#PWR",
+      "symbol_width": 40,
+      "symbol_height": 40,
+      "show_pin_text": false,
+      "power_net": "VCC",
+      "pins": [
+        { "id": "VCC", "name": "VCC", "number": "1", "direction": "power",
+          "electrical_type": "power", "x": 0, "y": 20, "width": 0 }
+      ]
+    },
+    {
+      "id": 11003,
+      "name": "电源 +3V3",
+      "name_en": "+3V3",
+      "type": "PWR-3V3",
+      "category": "Power",
+      "description": "全局电源网络 3V3（3.3V 供电）。",
+      "definition_version": "1",
+      "reference_prefix": "#PWR",
+      "symbol_width": 40,
+      "symbol_height": 40,
+      "show_pin_text": false,
+      "power_net": "3V3",
+      "pins": [
+        { "id": "3V3", "name": "+3V3", "number": "1", "direction": "power",
+          "electrical_type": "power", "x": 0, "y": 20, "width": 0 }
+      ]
+    },
+    {
+      "id": 11004,
+      "name": "电源 +5V",
+      "name_en": "+5V",
+      "type": "PWR-5V",
+      "category": "Power",
+      "description": "全局电源网络 5V。",
+      "definition_version": "1",
+      "reference_prefix": "#PWR",
+      "symbol_width": 40,
+      "symbol_height": 40,
+      "show_pin_text": false,
+      "power_net": "5V",
+      "pins": [
+        { "id": "5V", "name": "+5V", "number": "1", "direction": "power",
+          "electrical_type": "power", "x": 0, "y": 20, "width": 0 }
+      ]
+    }
+  ]
+}

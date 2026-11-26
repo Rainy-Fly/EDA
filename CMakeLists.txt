@@ -80,11 +80,31 @@ FetchContent_Declare(
 )
 
 
+# jsoncpp 自带测试（jsontestrunner/test_lib_json）在当前 Windows 环境里需要
+# libjsoncpp.dll 在 PATH 上才能启动，否则 ctest 会弹「找不到 libjsoncpp.dll」；
+# 这些是第三方库自己的测试，不是本项目要维护的用例，统一关闭。
+# 用 CACHE 变量覆盖：jsoncpp 的 option() 会把普通变量重置成缓存值。
+set(JSONCPP_WITH_TESTS OFF CACHE BOOL "Build jsoncpp tests" FORCE)
+set(JSONCPP_WITH_POST_BUILD_UNITTEST OFF CACHE BOOL "Run jsoncpp unit tests after build" FORCE)
+
 FetchContent_MakeAvailable(
     wxWidgets
     jsoncpp
     md4c
 )
+
+# 关闭 jsoncpp 测试后，旧构建目录里可能还留着上次生成的 CTestTestfile；
+# CMake 不会再更新它们，ctest 会据此注册已经不存在的 jsontestrunner/jsoncpp_test。
+# 这些文件只存在于 build/ 下的 jsoncpp 子构建目录，属于可重新生成的构建产物。
+if(DEFINED jsoncpp_BINARY_DIR AND EXISTS "${jsoncpp_BINARY_DIR}")
+    file(REMOVE
+        "${jsoncpp_BINARY_DIR}/CTestTestfile.cmake"
+        "${jsoncpp_BINARY_DIR}/src/CTestTestfile.cmake"
+        "${jsoncpp_BINARY_DIR}/src/jsontestrunner/CTestTestfile.cmake"
+        "${jsoncpp_BINARY_DIR}/src/test_lib_json/CTestTestfile.cmake"
+        "${jsoncpp_BINARY_DIR}/src/lib_json/CTestTestfile.cmake"
+        "${jsoncpp_BINARY_DIR}/include/CTestTestfile.cmake")
+endif()
 
 
 # ---------- libcurl（Agent 的 HTTPS 通信，仅 Windows 需要自己拉源码编） ----------
@@ -213,6 +233,9 @@ if(WIN32)
     target_sources(TinyEDA PRIVATE src/TinyEDA.rc)
     set_source_files_properties(src/TinyEDA.rc PROPERTIES
         COMPILE_FLAGS "-I\"${CMAKE_CURRENT_SOURCE_DIR}/src\"")
+
+    # 直角窗口外框：MainFrame 调 DwmSetWindowAttribute() 取消 Win11 顶层窗口圆角
+    target_link_libraries(TinyEDA PRIVATE dwmapi)
 
 endif()
 

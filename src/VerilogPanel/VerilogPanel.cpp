@@ -51,7 +51,7 @@ void setup_editor_styles(wxStyledTextCtrl* stc){
     const wxColour kComment = UiTheme::Success;
     const wxColour kString(0xA3, 0x15, 0x15);
     const wxColour kOperator(0x33, 0x33, 0x33);
-    const wxColour kCaretLine(0xF6, 0xFA, 0xFB);
+    const wxColour kCaretLine(0xFA, 0xFA, 0xFA);
 
     stc->StyleSetForeground(wxSTC_V_DEFAULT, kFg);
     stc->StyleSetForeground(wxSTC_V_IDENTIFIER, kFg);
