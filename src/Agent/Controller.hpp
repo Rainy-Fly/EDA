@@ -23,7 +23,8 @@ enum class AgentEventKind{
     UserEcho,      //回显用户消息（payload=原文）
     ToolCall,      //AI 请求调用工具（payload="name(args)"）
     ToolResult,    //工具执行结果（payload="name: 结果摘要"）
-    AssistantText, //AI 文本回复（payload=文本）
+    AssistantDelta,//AI 文本增量（流式边生成边显示，payload=增量文本）
+    AssistantText, //AI 文本回复（payload=完整文本，流式结束时定型）
     Error,         //错误（payload=错误信息）
     Finished,      //本轮对话结束（UI 可恢复输入）
 };

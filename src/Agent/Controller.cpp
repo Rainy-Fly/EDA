@@ -200,9 +200,15 @@ void Controller::RunConversation(const std::string& user_text){
             profile = profile_;
         }
 
-        const ChatResponse resp = ChatCompletions(
+        //流式请求：文本边生成边通过 AssistantDelta 推给 UI，首 token 秒到，
+        //不会像一次性接口那样等整段生成完才响应（根治长回复/复杂任务超时）。
+        //工具调用（tool_calls）在流式结束后才完整返回，走下面的原逻辑。
+        const ChatResponse resp = ChatCompletionsStream(
             profile.base_url, profile.api_key, profile.model,
             context_.messages(), tools,
+            [this](const std::string& delta){
+                Post(AgentEventKind::AssistantDelta, delta);
+            },
             [this]{ return shutdown_->load(); });
 
         if(!resp.ok){

@@ -30,4 +30,20 @@ ChatResponse ChatCompletions(const std::string& base_url,
                              const Json::Value& tools,
                              const std::function<bool()>& abort = {});
 
+// 流式调用对话接口（stream=true，SSE 逐块返回）。
+// 与 ChatCompletions 的差异：请求体带 "stream": true，服务端边生成边返回，
+// 首 token 很快就到，不会出现"等整段生成完才响应"导致的长时间无数据超时；
+// 收到的文本增量会实时回调 on_text（在请求线程内，供 UI 增量显示）。
+// 返回的 ChatResponse 与一次性接口同构：content 为拼好的完整文本，
+// tool_calls 为按 index 合并分片后的完整工具调用数组（[{id,function:{name,arguments}}]），
+// finish_reason 取最后一块；ok=true 表示请求成功走完（含正常结束与 [DONE]）。
+// abort 语义同 ChatCompletions。
+ChatResponse ChatCompletionsStream(const std::string& base_url,
+                                   const std::string& api_key,
+                                   const std::string& model,
+                                   const Json::Value& messages,
+                                   const Json::Value& tools,
+                                   const std::function<void(const std::string&)>& on_text = {},
+                                   const std::function<bool()>& abort = {});
+
 } // namespace Agent

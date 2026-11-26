@@ -155,7 +155,26 @@ void ChatPanel::OnAgentEvent(AgentEvent& e){
         case AgentEventKind::UserEcho:
             Append(ChatMsg::Kind::User, p);
             break;
+        case AgentEventKind::AssistantDelta:
+            //流式增量：边生成边显示（首 token 秒到），避免"等整段回复"的空白等待。
+            //如果还没有流式气泡，先开一条；否则追加到当前 AI 气泡。
+            RemoveThinking();
+            if(p.empty()) break;
+            if(!streaming_ || msgs_.empty() || msgs_.back().kind != ChatMsg::Kind::AI){
+                Append(ChatMsg::Kind::AI, "");
+                streaming_ = true;
+            }
+            msgs_.back().text += p;
+            //节流：每攒够 16 块重建一次页面，避免逐 token 刷新闪烁/卡顿
+            if(++delta_pending_ >= 16){
+                delta_pending_ = 0;
+                RebuildHtml();
+                ScrollToBottom();
+            }
+            break;
         case AgentEventKind::ToolCall:
+            streaming_ = false;
+            delta_pending_ = 0;
             {
                 //p = "name(args)"
                 ChatMsg m;
@@ -177,22 +196,36 @@ void ChatPanel::OnAgentEvent(AgentEvent& e){
             }
             break;
         case AgentEventKind::AssistantText:
-            RemoveThinking();
-            Append(ChatMsg::Kind::AI, p);
+            //流式结束时定型：文本已通过 AssistantDelta 实时显示，这里只结束流式标记；
+            //若此前没有增量（如非流式/异常路径），则直接追加完整文本。
+            delta_pending_ = 0;
+            if(streaming_){
+                streaming_ = false;
+            }else{
+                RemoveThinking();
+                Append(ChatMsg::Kind::AI, p);
+            }
             break;
         case AgentEventKind::Error:
+            streaming_ = false;
+            delta_pending_ = 0;
             RemoveThinking();
             Append(ChatMsg::Kind::Error, p);
             break;
         case AgentEventKind::Finished:
+            streaming_ = false;
+            delta_pending_ = 0;
             RemoveThinking();
             send_btn_->Enable();
             input_->Enable();
             input_->SetFocus();
             break;
     }
-    RebuildHtml();
-    ScrollToBottom();
+    //流式增量按节流重建；其余事件总是立即重建
+    if(e.Kind() != AgentEventKind::AssistantDelta || delta_pending_ == 0){
+        RebuildHtml();
+        ScrollToBottom();
+    }
 }
 
 //移除"AI 正在思考…"占位行

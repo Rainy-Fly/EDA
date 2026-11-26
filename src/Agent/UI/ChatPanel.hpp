@@ -49,6 +49,8 @@ private:
     wxTextCtrl* input_;
     ThemedButton* send_btn_;
     std::vector<ChatMsg> msgs_;
+    bool streaming_ = false;    //AI 回复正在流式生成：增量追加到最后一条 AI 气泡
+    int delta_pending_ = 0;     //流式增量节流计数（每攒够 N 块重建一次 HTML）
 };
 
 } // namespace Agent
